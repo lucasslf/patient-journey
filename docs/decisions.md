@@ -1,0 +1,41 @@
+# Decisões — log da Fase 0
+
+Decisões fechadas pelo usuário (não reabrir) estão no plano de
+implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
+ao construir a fundação, com o motivo e o que ficou aberto.
+
+## Fechadas nesta fase
+
+| Decisão | Escolha | Motivo |
+|---|---|---|
+| IaC | **Terraform (HCL)** | A fundação é independente de linguagem; o CDK exigiria escolher uma linguagem antes da decisão do usuário. Uma só ferramenta para toda a infra. |
+| Banco — modelagem de usuários | `users` (login + papel) + `doctors` / `patients` (perfis) | O plano técnico §3 lista `doctors` e `patients` separados; a tarefa pedia `users` com papéis. Reconciliação: identidade de login em `users`, dados do perfil nas tabelas do plano. E-mail e senha vivem em `users`. |
+| Banco — senha | Gerada pelo Terraform, no Secrets Manager | Nada de senha em tfvars, env ou repo (plano técnico §7). |
+| Banco — 5 vagas | Trigger no banco + enforcement na API | O trigger é rede de segurança; a API checa dentro da transação (o trigger sozinho tem condição de corrida sob concorrência). |
+| App do paciente | **Export estático (Next.js) no S3 + CloudFront** | PWA sem servidor: mais barato, cabe no desenho "CloudFront (web estática) + ALB" do plano. Se o app precisar de SSR no futuro, migra para Fargate como a web do médico. |
+| Web do médico | Next.js SSR no Fargate, `basePath /medico` | Uma só origem pública (CloudFront): `/` paciente, `/medico/*` médico, `/api/*` API. |
+| NAT Gateway | **1 (não 1 por AZ)** | Custo: ~$32/mês em sa-east-1 é o maior item fixo do piloto. Trade-off: se a AZ do NAT cair, as tasks privadas perdem saída. Pós-piloto: 1 por AZ. |
+| CloudFront | `PriceClass_200` | Inclui edge na América do Sul; `PriceClass_100` (EUA/Europa) excluiria o edge mais próximo do piloto. |
+| RDS | single-AZ, `db.t4g.micro`, 7 dias de backup | Decisão do plano técnico §2. Multi-AZ pós-piloto. |
+| CI de banco | Migração aplicada + testes comportamentais em PostgreSQL 16 real | Verificação de verdade (triggers, constraints), não só parse de SQL. |
+| i18n | next-intl, só `pt-BR` | Item de day-one do plano. No app estático, `setRequestLocale` é obrigatório em cada página (não só no layout) para o export funcionar. |
+| API | **Java 21 + Spring Boot 4.1.3, Maven, Flyway** | Decisão do usuário (2026-11-30), mesma stack da modernização do robocode. Flyway é dono do schema (`ddl-auto: none`); migrações em `apps/api/src/main/resources/db/migration/`. |
+| API — Jackson | **Jackson 2 fixado em 2.18.3** | Boot 4.1.3 empacota Jackson 3 e não põe Jackson 2 no classpath; o BOM não gerencia `com.fasterxml.jackson`. Sem o pin, as anotações Jackson 2 do código não compilariam. |
+| API — enums | Labels do ENUM Postgres em MAIÚSCULAS; API serializa em minúsculas | Mapeamento JPA 1:1 via `@Enumerated(EnumType.STRING)` + `@JsonValue`/`@JsonCreator` nos enums. |
+| API — convite | Token em claro só na resposta de criação (campo `@Transient`) | O banco guarda só o hash SHA-256; o link nunca é reexibido. |
+| API — seed de médicos | Operador cria no banco com hash BCrypt (`BCryptHashGenerator`) | Sem endpoint de cadastro de médico no MVP; o onboarding vira processo quando o piloto existir. |
+
+## Abertas (não decidir silenciosamente)
+
+| Item | Estado | Próximo passo |
+|---|---|---|
+| Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; `deploy-api` ligado no CI. Runtime do worker (Lambda) ainda aberto — acompanha a linguagem quando a Fase 4 chegar. |
+| Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
+| Engine do PDF | Fase 5 | Chromium headless vs gerador programático. |
+| Push de alertas | Após Fase 4 | Padrão: só selo no painel. |
+| Busca por medicamento (US-17) | Fase 3 | Depende da resposta dos médicos + ponto de coleta do nome do medicamento. |
+| E-mail de alertas | A fornecer no primeiro deploy | `alert_email` no tfvars (ver `docs/deploy.md`). |
+| Conta AWS + credenciais de deploy | A fornecer | Role OIDC + secrets do GitHub (ver `docs/deploy.md`). |
+| Ícones PNG do PWA (192/512) | Antes do piloto | Gerar a partir de `apps/web-patient/public/icons/icon.svg`. |
+| Estratégia de cache offline do service worker | Fase 1 | Hoje o `sw.js` só repassa requisições. |
+| Retenção do `audit_log` | Proposta: vigência do vínculo + 5 anos | **Confirmar com advogado** (plano técnico §7.1). |

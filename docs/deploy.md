@@ -1,0 +1,92 @@
+# Deploy — o que o usuário precisa fornecer (Fase 0)
+
+Nenhum recurso AWS foi provisionado aqui: não há credenciais conectadas
+nesta máquina. Abaixo está **tudo** que o usuário precisa fornecer para o
+primeiro deploy, e o passo a passo.
+
+## 1. O que o usuário precisa fornecer
+
+| Item | Para quê | Onde configurar |
+|---|---|---|
+| Conta AWS com acesso administrativo (ou poder de criar roles, S3, RDS, ECS) | Criar a infra e o acesso do CI | — |
+| E-mail de alertas | Assinar o tópico SNS (billing $60/mês, ECS, RDS, ALB) | `alert_email` no `terraform.tfvars` de cada ambiente |
+| Domínio (quando existir) | Trocar os placeholders `oncotimeline.local` e ligar HTTPS | `docs/openapi.yaml`, Terraform (ACM), CloudFront |
+| Role OIDC para o GitHub Actions | Deploy sem guardar chave AWS no GitHub | Secret `AWS_DEPLOY_ROLE_ARN` no repositório |
+| ID da conta AWS | O CI monta os ARNs (ECR, etc.) | Secret `AWS_ACCOUNT_ID` no repositório |
+| Ambiente `production` no GitHub | Gate de aprovação do deploy de produção | Settings > Environments > production > Required reviewers |
+
+**Não é preciso fornecer:** senha do banco (gerada pelo Terraform e
+guardada no Secrets Manager), segredo JWT (idem), chaves de API de LLM
+(só na Fase 1, no Secrets Manager).
+
+## 2. Bootstrap — uma vez (conta AWS)
+
+State remoto do Terraform (bucket + trava). Rodar uma vez, com a AWS CLI
+autenticada na conta:
+
+```bash
+export AWS_REGION=sa-east-1
+aws s3api create-bucket --bucket oncotimeline-terraform-state \
+  --region sa-east-1 --create-bucket-configuration LocationConstraint=sa-east-1
+aws s3api put-bucket-versioning --bucket oncotimeline-terraform-state \
+  --versioning-configuration Status=Enabled
+aws dynamodb create-table --table-name oncotimeline-terraform-lock \
+  --attribute-definitions AttributeName=LockID,AttributeType=S \
+  --key-schema AttributeName=LockID,KeyType=HASH \
+  --billing-mode PAY_PER_REQUEST --region sa-east-1
+```
+
+Se quiser outro nome de bucket, trocar em
+`infra/terraform/envs/*/main.tf` (bloco `backend "s3"`).
+
+## 3. Role OIDC para o CI (uma vez)
+
+Criar na AWS uma role com:
+
+- Provedor OIDC `token.actions.githubusercontent.com`, com condição de
+  `sub` restrita a este repositório (`repo:lucasslf/patient-journey:*`).
+- Política com permissões de deploy (EC2/VPC, ECS, ECR, RDS, S3,
+  SQS/Lambda, CloudFront, CloudWatch, SNS, Secrets Manager, IAM
+  `PassRole` para as roles do ECS/Lambda). Começar com uma política
+  restrita ao projeto (recursos com prefixo `oncotimeline-*`).
+- Anotar o ARN e colocar no secret `AWS_DEPLOY_ROLE_ARN`.
+
+## 4. Primeiro deploy (staging)
+
+```bash
+cd infra/terraform/envs/staging
+cp terraform.tfvars.example terraform.tfvars   # preencher alert_email
+terraform init
+terraform apply   # cria VPC, RDS, S3, ALB, ECR, filas, CloudFront, alarmes
+                  # (serviços ECS ainda não são criados: sem imagens)
+```
+
+Depois, um push para `main` dispara o deploy: o CI constrói a imagem da
+web do médico, publica no ECR, aplica o Terraform com `web_image` (o
+serviço ECS é criado) e publica o PWA no S3 + invalida o CloudFront.
+
+## 5. Produção (piloto)
+
+Mesmos passos em `infra/terraform/envs/production`. O deploy de produção
+só acontece após aprovação no GitHub Environment `production` (configurar
+os revisores — sem isso, o job fica parado aguardando aprovação).
+
+## 6. Antes do piloto — pendências que não bloqueiam a Fase 0
+
+- **Domínio + HTTPS:** hoje ALB e CloudFront são HTTP. Com o domínio:
+  certificado ACM (us-east-1 para o CloudFront, sa-east-1 para o ALB),
+  listener 443 + redirect 80→443, trocar `origin_protocol_policy` para
+  `https-only` e os `servers` de `docs/openapi.yaml`.
+- **API:** implementada (Java 21 + Spring Boot, ver `apps/api/README.md`).
+  O deploy publica a imagem no ECR e informa `api_image` ao Terraform
+  (jobs `deploy-api-*` no CI). Sem a imagem, o serviço da API não existe
+  e o ALB responde 503 em `/api/*`.
+- **Worker Lambda:** `enable_worker = true` quando o handler existir
+  (ver `apps/worker/README.md`).
+- **Ícones PNG do PWA** (192/512) e **cache offline** (Fase 1).
+
+## 7. Custos
+
+Envelope do piloto: **$25–60/mês**. O maior item fixo é o NAT Gateway
+(~$32/mês em sa-east-1). O alarme de billing em **$60/mês** dispara
+e-mail via SNS. Se disparar: parar e diagnosticar antes de escalar.
