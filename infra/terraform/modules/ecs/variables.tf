@@ -1,0 +1,88 @@
+variable "project" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+variable "aws_region" {
+  type    = string
+  default = "sa-east-1"
+}
+
+variable "vpc_id" {
+  type = string
+}
+
+variable "public_subnet_ids" {
+  type = list(string)
+}
+
+variable "private_subnet_ids" {
+  type = list(string)
+}
+
+variable "alb_security_group_id" {
+  type = string
+}
+
+variable "api_security_group_id" {
+  type = string
+}
+
+variable "web_security_group_id" {
+  type = string
+}
+
+variable "api_image" {
+  description = "Imagem da API. Vazio = serviço não criado."
+  type        = string
+  default     = ""
+}
+
+variable "web_image" {
+  description = "Imagem da web do médico. Vazio = serviço não criado."
+  type        = string
+  default     = ""
+}
+
+variable "api_port" {
+  type    = number
+  default = 8080
+}
+
+variable "web_port" {
+  type    = number
+  default = 3000
+}
+
+variable "db_host" {
+  description = "Host do RDS (sem porta)."
+  type        = string
+}
+
+variable "db_name" {
+  type = string
+}
+
+variable "db_secret_arn" {
+  description = "ARN do segredo com a senha master do RDS."
+  type        = string
+}
+
+variable "documents_bucket_arn" {
+  type = string
+}
+
+variable "reports_bucket_arn" {
+  type = string
+}
+
+variable "extraction_queue_url" {
+  type = string
+}
+
+variable "extraction_queue_arn" {
+  type = string
+}

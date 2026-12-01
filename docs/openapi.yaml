@@ -1,0 +1,763 @@
+openapi: 3.0.3
+info:
+  title: OncoTimeline API
+  description: |
+    API REST do Patient Journey (OncoTimeline) — MVP 1.
+
+    **Escopo desta especificação: Fase 0 (Épico 1: US-01, US-02, US-03).**
+    Autenticação, convites individualizados, cadastro do paciente e
+    consentimento LGPD. Endpoints de documentos, timeline, alertas e
+    relatório chegam nas Fases 1–5 e serão adicionados a este arquivo.
+
+    **Regras transversais (valem para todos os endpoints, presentes e futuros):**
+    - RBAC no servidor, por endpoint. Paciente só acessa o próprio
+      `patient_id`; médico só os pacientes vinculados a ele. Não existe
+      papel de admin no MVP.
+    - **Cegueira do paciente é regra de serialização, não de UI:**
+      interpretação, conclusão extraída, insight, alerta, comentário médico
+      e relatório nunca existem no payload do papel paciente.
+    - O produto organiza, não orienta: nenhuma resposta sugere conduta
+      clínica ao paciente.
+    - Toda mutação, autenticação, consentimento e leitura de dado clínico
+      gera um evento em `audit_log` (append-only).
+    - Textos de erro em pt-BR. Datas em ISO 8601 com fuso horário (UTC).
+    - O token do convite trafega em claro **somente** dentro do link
+      entregue ao paciente e na resposta de criação do convite. O banco
+      guarda apenas o hash SHA-256.
+  version: 0.1.0
+  contact:
+    name: Patient Journey (OncoTimeline)
+    url: https://github.com/lucasslf/patient-journey
+  license:
+    name: A definir pelo usuário
+servers:
+  # ATENÇÃO: domínios placeholder. O domínio real é uma decisão do usuário
+  # (ver docs/deploy.md) — trocar aqui antes do primeiro deploy.
+  - url: https://api-staging.oncotimeline.local
+    description: Staging (sa-east-1)
+  - url: https://api.oncotimeline.local
+    description: Produção — piloto (sa-east-1)
+tags:
+  - name: Auth
+    description: Login, refresh e logout (JWT curto + refresh token).
+  - name: Convites
+    description: Convites individualizados do médico (US-01).
+  - name: Cadastro
+    description: Cadastro do paciente via convite + consentimento LGPD (US-02, US-03).
+  - name: Termos
+    description: Termo de consentimento vigente (público, para a tela de cadastro).
+  - name: Eu
+    description: Perfil do usuário autenticado.
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login com e-mail e senha
+      operationId: login
+      x-papeis: [medico, paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, senha]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: dra.emilia@clinica.com.br
+                senha:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: senha-forte-123
+      responses:
+        '200':
+          description: Login realizado. Audita `login`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          description: Credenciais inválidas ou conta inativa. Audita `falha_login`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: credenciais_invalidas, mensagem: "E-mail ou senha inválidos." }
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Renova o par de tokens (rotaciona o refresh token)
+      description: |
+        O refresh token enviado é revogado e um novo par é emitido.
+        Refresh revogado, expirado ou desconhecido retorna 401.
+      operationId: refresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+                  description: Refresh token recebido no login ou no refresh anterior.
+      responses:
+        '200':
+          description: Novo par de tokens.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          description: Refresh token inválido, expirado ou revogado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: sessao_invalida, mensagem: "Sessão inválida ou expirada. Faça login novamente." }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Encerra a sessão (revoga o refresh token)
+      operationId: logout
+      security:
+        - bearerAuth: []
+      x-papeis: [medico, paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '204':
+          description: Sessão encerrada. Audita `logout`.
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+  /invites:
+    post:
+      tags: [Convites]
+      summary: Gera um convite individual (ocupa 1 das 5 vagas)
+      description: |
+        Médico gera um link individualizado para uma vaga de paciente
+        (US-01, RF-01). O link com o token em claro é devolvido **uma
+        única vez** nesta resposta — a API não o mostra novamente.
+        Convites expiram em 30 dias (padrão; ver `expira_em`).
+        Audita `convite.criado`.
+      operationId: criarConvite
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      responses:
+        '201':
+          description: Convite criado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConviteCriado'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '409':
+          description: Médico já ocupa as 5 vagas do MVP (pacientes vinculados + convites pendentes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: limite_vagas, mensagem: "Você já ocupa as 5 vagas do piloto." }
+    get:
+      tags: [Convites]
+      summary: Lista os convites do médico autenticado
+      operationId: listarConvites
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pendente, aceito, revogado, expirado]
+      responses:
+        '200':
+          description: Convites do médico, mais recentes primeiro.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [convites]
+                properties:
+                  convites:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Convite'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+  /invites/{inviteId}:
+    get:
+      tags: [Convites]
+      summary: Detalha um convite do médico autenticado
+      operationId: detalharConvite
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '200':
+          description: Convite encontrado e pertence ao médico.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Convite'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /invites/{inviteId}/revogar:
+    post:
+      tags: [Convites]
+      summary: Revoga um convite pendente
+      description: |
+        O convite revogado não aceita mais cadastro. A vaga é liberada.
+        Padrão para troca de paciente (alta, óbito, troca de médico):
+        revogar e gerar um link novo — nunca reutilizar (decisão padrão).
+        Audita `convite.revogado`.
+      operationId: revogarConvite
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '200':
+          description: Convite revogado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Convite'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Convite não está pendente (já aceito, revogado ou expirado).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: convite_nao_pendente, mensagem: "Só é possível revogar um convite pendente." }
+  /invites/{inviteId}/reemitir:
+    post:
+      tags: [Convites]
+      summary: Revoga o convite e gera um link novo na mesma vaga
+      description: |
+        Atalho para o fluxo padrão de troca: revoga o convite antigo e
+        cria um novo (com novo token) na mesma vaga. Audita
+        `convite.revogado` e `convite.criado`.
+      operationId: reemitirConvite
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '201':
+          description: Novo convite criado; o antigo está revogado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConviteCriado'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Convite não está pendente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: convite_nao_pendente, mensagem: "Só é possível reemitir um convite pendente." }
+  /convites/{token}/validar:
+    get:
+      tags: [Convites]
+      summary: Valida um token de convite (público, para a tela de cadastro)
+      description: |
+        Chamado pela tela de cadastro antes de exibir o formulário.
+        Devolve apenas o nome do médico responsável e a expiração —
+        nunca e-mail, CRM ou dados de outros pacientes.
+      operationId: validarConvite
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Token em claro, como veio no link do convite.
+      responses:
+        '200':
+          description: Convite válido e pendente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valido, medico_nome, expira_em]
+                properties:
+                  valido:
+                    type: boolean
+                    example: true
+                  medico_nome:
+                    type: string
+                    example: Dra. Emilia Carol
+                  expira_em:
+                    type: string
+                    format: date-time
+        '410':
+          description: Convite expirado, revogado ou já utilizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: convite_invalido, mensagem: "Este convite não é mais válido. Peça um novo link ao seu médico." }
+  /termos/consentimento/atual:
+    get:
+      tags: [Termos]
+      summary: Termo de consentimento vigente (público)
+      description: |
+        A tela de cadastro exibe este texto e envia `versao_termo` e
+        `texto_hash` de volta no POST /cadastro. O hash permite provar
+        depois exatamente qual texto o paciente aceitou.
+      operationId: termoAtual
+      responses:
+        '200':
+          description: Termo vigente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versao, texto, hash]
+                properties:
+                  versao:
+                    type: string
+                    example: "2026-11-30-v1"
+                  texto:
+                    type: string
+                    description: Texto integral do termo, em pt-BR.
+                  hash:
+                    type: string
+                    description: SHA-256 hex do texto exato exibido.
+                  atualizado_em:
+                    type: string
+                    format: date-time
+  /cadastro:
+    post:
+      tags: [Cadastro]
+      summary: Cadastra o paciente via convite e registra o consentimento LGPD
+      description: |
+        Cria o usuário (papel paciente), o perfil do paciente, o vínculo
+        com o médico responsável e o registro de consentimento — tudo em
+        uma única transação (US-02, US-03, RF-03, RF-04). O convite passa
+        a `aceito` e a vaga fica ocupada pelo paciente.
+        Audita `convite.aceito` e `consentimento.concedido`.
+        O consentimento é um termo separado e específico (LGPD art. 11, I),
+        não um "aceito os termos" genérico: `aceito` deve ser `true` e
+        `texto_hash` deve ser igual ao hash do termo vigente.
+      operationId: cadastrarPaciente
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Token do convite, como veio no link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PacienteCadastro'
+      responses:
+        '201':
+          description: Paciente cadastrado e vinculado ao médico.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, nome, medico]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  nome:
+                    type: string
+                  medico:
+                    type: object
+                    required: [id, nome]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      nome:
+                        type: string
+                        example: Dra. Emilia Carol
+                  consentimento:
+                    type: object
+                    required: [versao_termo, concedido_em]
+                    properties:
+                      versao_termo:
+                        type: string
+                        example: "2026-11-30-v1"
+                      concedido_em:
+                        type: string
+                        format: date-time
+        '400':
+          description: Consentimento ausente, recusado ou com hash divergente do termo vigente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: consentimento_invalido, mensagem: "É necessário aceitar o termo de consentimento vigente para continuar." }
+        '409':
+          description: E-mail já cadastrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: email_ja_cadastrado, mensagem: "Já existe uma conta com este e-mail." }
+        '410':
+          description: Convite expirado, revogado ou já utilizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: convite_invalido, mensagem: "Este convite não é mais válido. Peça um novo link ao seu médico." }
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /me:
+    get:
+      tags: [Eu]
+      summary: Perfil do usuário autenticado
+      description: |
+        Devolve o perfil conforme o papel: médico vê seus dados e CRM;
+        paciente vê seus dados cadastrais. O paciente **nunca** recebe
+        campos clínicos interpretativos por este endpoint.
+      operationId: meuPerfil
+      security:
+        - bearerAuth: []
+      x-papeis: [medico, paciente]
+      responses:
+        '200':
+          description: Perfil do usuário.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/MedicoPerfil'
+                  - $ref: '#/components/schemas/PacientePerfil'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT curto (15 minutos). O payload carrega `sub` (user id),
+        `papel` (medico | paciente) e, para paciente, `patient_id`.
+        O refresh token renova o par via POST /auth/refresh.
+  parameters:
+    InviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID do convite.
+  responses:
+    NaoAutenticado:
+      description: Sem token, token inválido ou expirado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro: { codigo: nao_autenticado, mensagem: "Autenticação necessária." }
+    AcessoNegado:
+      description: |
+        O papel do usuário não permite esta operação, ou o recurso pertence
+        a outro paciente/médico. Por segurança, acesso a recurso de outro
+        usuário retorna 403 (nunca revela se o recurso existe).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro: { codigo: acesso_negado, mensagem: "Você não tem acesso a este recurso." }
+    NaoEncontrado:
+      description: Recurso não existe.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro: { codigo: nao_encontrado, mensagem: "Recurso não encontrado." }
+    DadosInvalidos:
+      description: Corpo da requisição inválido (campos, formatos ou valores).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+          example:
+            erro: { codigo: dados_invalidos, mensagem: "Verifique os campos informados.", detalhes: [{ campo: data_nascimento, mensagem: "Data inválida." }] }
+  schemas:
+    Erro:
+      type: object
+      required: [erro]
+      properties:
+        erro:
+          type: object
+          required: [codigo, mensagem]
+          properties:
+            codigo:
+              type: string
+              description: "Código estável para o cliente tratar (ex.: acesso_negado)."
+            mensagem:
+              type: string
+              description: Mensagem em pt-BR, exibível ao usuário.
+            detalhes:
+              type: array
+              description: Erros por campo (apenas em 422).
+              items:
+                type: object
+                required: [campo, mensagem]
+                properties:
+                  campo:
+                    type: string
+                  mensagem:
+                    type: string
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, token_type, expira_em, usuario]
+      properties:
+        access_token:
+          type: string
+          description: JWT curto (15 minutos).
+        refresh_token:
+          type: string
+          description: Token opaco para renovação (30 dias). Rotaciona a cada uso.
+        token_type:
+          type: string
+          example: Bearer
+        expira_em:
+          type: string
+          format: date-time
+        usuario:
+          type: object
+          required: [id, papel, nome]
+          properties:
+            id:
+              type: string
+              format: uuid
+            papel:
+              type: string
+              enum: [medico, paciente]
+            nome:
+              type: string
+            patient_id:
+              type: string
+              format: uuid
+              description: Presente apenas quando papel = paciente.
+    Convite:
+      type: object
+      required: [id, status, expira_em, criado_em]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pendente, aceito, revogado, expirado]
+        paciente_nome:
+          type: string
+          description: Nome do paciente, quando o convite já foi aceito.
+          nullable: true
+        expira_em:
+          type: string
+          format: date-time
+        revogado_em:
+          type: string
+          format: date-time
+          nullable: true
+        usado_em:
+          type: string
+          format: date-time
+          nullable: true
+        criado_em:
+          type: string
+          format: date-time
+    ConviteCriado:
+      allOf:
+        - $ref: '#/components/schemas/Convite'
+        - type: object
+          required: [link]
+          properties:
+            link:
+              type: string
+              description: |
+                Link completo com o token em claro. Devolvido **uma única
+                vez**; a API não o mostra novamente. Entregar ao paciente
+                pelo canal combinado com o médico.
+              example: https://app.oncotimeline.local/cadastro?token=EXEMPLO-DE-TOKEN
+    PacienteCadastro:
+      type: object
+      description: Campos do cadastro (PRD RF-03). Obrigatórios salvo indicação.
+      required: [nome, data_nascimento, sexo, telefone, email, cidade, senha, consentimento]
+      properties:
+        nome:
+          type: string
+          minLength: 2
+          example: Maria Silva
+        data_nascimento:
+          type: string
+          format: date
+          example: "1978-04-12"
+        sexo:
+          type: string
+          enum: [feminino, masculino, outro, prefiro_nao_informar]
+        telefone:
+          type: string
+          example: (71) 99999-0000
+        email:
+          type: string
+          format: email
+          description: E-mail de login e contato do paciente.
+        cidade:
+          type: string
+          example: Salvador
+        diagnostico_informado:
+          type: string
+          nullable: true
+          description: Diagnóstico informado pelo paciente, se souber (RF-03).
+        medico_assistente:
+          type: string
+          nullable: true
+        servico_referencia:
+          type: string
+          nullable: true
+        senha:
+          type: string
+          format: password
+          minLength: 8
+        consentimento:
+          type: object
+          required: [versao_termo, texto_hash, aceito]
+          properties:
+            versao_termo:
+              type: string
+              example: "2026-11-30-v1"
+            texto_hash:
+              type: string
+              description: SHA-256 hex do texto exibido ao paciente (deve ser o do termo vigente).
+            aceito:
+              type: boolean
+              description: Deve ser true. false retorna 400.
+    MedicoPerfil:
+      type: object
+      required: [id, papel, nome, crm, crm_uf, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        papel:
+          type: string
+          example: medico
+        nome:
+          type: string
+        crm:
+          type: string
+          example: "123456"
+        crm_uf:
+          type: string
+          example: BA
+        email:
+          type: string
+          format: email
+    PacientePerfil:
+      type: object
+      required: [id, papel, nome, data_nascimento, cidade, medico]
+      description: |
+        Perfil do paciente. Não contém nenhum campo de interpretação,
+        alerta, insight ou relatório — esses campos não existem para
+        este papel em nenhum endpoint.
+      properties:
+        id:
+          type: string
+          format: uuid
+        papel:
+          type: string
+          example: paciente
+        nome:
+          type: string
+        data_nascimento:
+          type: string
+          format: date
+        sexo:
+          type: string
+          enum: [feminino, masculino, outro, prefiro_nao_informar]
+        telefone:
+          type: string
+        email:
+          type: string
+          format: email
+        cidade:
+          type: string
+        diagnostico_informado:
+          type: string
+          nullable: true
+        medico_assistente:
+          type: string
+          nullable: true
+        servico_referencia:
+          type: string
+          nullable: true
+        medico:
+          type: object
+          required: [id, nome]
+          properties:
+            id:
+              type: string
+              format: uuid
+            nome:
+              type: string
+              example: Dra. Emilia Carol

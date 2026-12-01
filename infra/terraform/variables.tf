@@ -1,0 +1,93 @@
+variable "project" {
+  description = "Nome do projeto (prefixo de recursos e tags)."
+  type        = string
+  default     = "oncotimeline"
+}
+
+variable "environment" {
+  description = "Ambiente: staging ou production. O piloto roda em production."
+  type        = string
+
+  validation {
+    condition     = contains(["staging", "production"], var.environment)
+    error_message = "environment deve ser staging ou production."
+  }
+}
+
+variable "aws_region" {
+  description = "Região AWS. Dados em repouso só em sa-east-1 (LGPD)."
+  type        = string
+  default     = "sa-east-1"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR da VPC."
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "db_instance_class" {
+  description = "Classe da instância RDS (piloto: a menor paga, sem free tier)."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "db_name" {
+  description = "Nome do banco de dados."
+  type        = string
+  default     = "oncotimeline"
+}
+
+variable "db_username" {
+  description = "Usuário master do RDS (a senha é gerada e guardada no Secrets Manager)."
+  type        = string
+  default     = "oncotimeline_app"
+}
+
+variable "db_backup_retention_days" {
+  description = "Retenção de snapshots automáticos do RDS, em dias."
+  type        = number
+  default     = 7
+}
+
+variable "db_deletion_protection" {
+  description = "Trava contra exclusão acidental do RDS (ligar em production)."
+  type        = bool
+  default     = false
+}
+
+variable "api_image" {
+  description = "Imagem da API no ECR (ex.: 123456789012.dkr.ecr.sa-east-1.amazonaws.com/oncotimeline-production-api:latest). Vazio = serviço da API não é criado (o CI informa a imagem no deploy)."
+  type        = string
+  default     = ""
+}
+
+variable "web_image" {
+  description = "Imagem da web do médico no ECR. Vazio = serviço não é criado (o CI constrói e publica a imagem antes do apply)."
+  type        = string
+  default     = ""
+}
+
+variable "enable_worker" {
+  description = "Cria a função Lambda do worker de extração. False até o handler existir (runtime do worker a decidir na Fase 4)."
+  type        = bool
+  default     = false
+}
+
+variable "worker_zip_path" {
+  description = "Caminho do .zip do handler Lambda (apps/worker/dist/worker.zip). Obrigatório quando enable_worker = true."
+  type        = string
+  default     = ""
+}
+
+variable "billing_alarm_threshold_usd" {
+  description = "Alarme de custo mensal em USD (plano técnico §2: $60/mês desde o dia um)."
+  type        = number
+  default     = 60
+}
+
+variable "alert_email" {
+  description = "E-mail que recebe os alarmes (billing, ECS, RDS, ALB). Vazio = tópico SNS sem assinatura; o usuário deve assinar depois."
+  type        = string
+  default     = ""
+}

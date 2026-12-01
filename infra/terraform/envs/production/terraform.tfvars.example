@@ -1,0 +1,13 @@
+# Copiar para terraform.tfvars e preencher. Nunca commitar terraform.tfvars
+# nem nenhum arquivo com segredo (o .gitignore já barra *.tfvars).
+#
+# A senha do banco NÃO vai aqui: ela é gerada pelo Terraform e guardada no
+# Secrets Manager (módulo rds).
+
+# E-mail que recebe os alarmes (billing, ECS, RDS, ALB).
+alert_email = "voce@exemplo.com.br"
+
+# Imagens no ECR (preenchidas pelo CI após o primeiro build; vazias = os
+# serviços ECS não são criados no primeiro apply).
+# api_image = "123456789012.dkr.ecr.sa-east-1.amazonaws.com/oncotimeline-production-api:latest"
+# web_image = "123456789012.dkr.ecr.sa-east-1.amazonaws.com/oncotimeline-production-web-doctor:latest"

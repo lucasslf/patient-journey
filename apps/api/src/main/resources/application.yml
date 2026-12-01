@@ -1,0 +1,36 @@
+# OncoTimeline API — Fase 0
+# Todas as credenciais vêm de variáveis de ambiente (injetadas pelo ECS a
+# partir do Secrets Manager). Nada de segredo neste arquivo.
+
+server:
+  port: ${PORT:8080}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:oncotimeline}
+    username: ${DB_USERNAME:oncotimeline_app}
+    password: ${DB_PASSWORD:}
+  jpa:
+    # O schema é do Flyway, nunca do Hibernate. `none` evita que o Hibernate
+    # valide o schema no startup (a verificação real é o teste de repositório
+    # no CI + o `flyway:validate`).
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    # Segredo de assinatura dos JWTs (Secrets Manager). Mínimo 32 caracteres.
+    secret: ${JWT_SECRET:}
+    access-token-validity-minutes: 15
+    refresh-token-validity-days: 30
+  invites:
+    # Validade do convite e limite de vagas (PRD RF-01: 5 por médico).
+    expiry-days: 30
+    max-slots-per-doctor: 5
+  # URL pública do app do paciente, usada para montar o link do convite.
+  # Trocar quando o domínio existir (hoje é placeholder — ver docs/deploy.md).
+  public-url: ${PUBLIC_URL:https://app.oncotimeline.local}
