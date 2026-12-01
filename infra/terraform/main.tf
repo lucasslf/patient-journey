@@ -1,0 +1,97 @@
+# OncoTimeline — composição dos módulos (Fase 0).
+#
+# Ordem de criação (o Terraform resolve as dependências sozinho):
+#   vpc -> rds, s3, ecs, sqs-lambda -> cloudfront, alarms
+# Os security groups vivem no módulo vpc para evitar dependência circular
+# entre ecs (precisa do endpoint do RDS) e rds (precisa do SG da API).
+
+module "vpc" {
+  source      = "./modules/vpc"
+  project     = var.project
+  environment = var.environment
+  vpc_cidr    = var.vpc_cidr
+}
+
+module "rds" {
+  source                = "./modules/rds"
+  project               = var.project
+  environment           = var.environment
+  vpc_id                = module.vpc.vpc_id
+  private_subnet_ids    = module.vpc.private_subnet_ids
+  security_group_id     = module.vpc.rds_security_group_id
+  db_name               = var.db_name
+  db_username           = var.db_username
+  instance_class        = var.db_instance_class
+  backup_retention_days = var.db_backup_retention_days
+  deletion_protection   = var.db_deletion_protection
+}
+
+module "s3" {
+  source      = "./modules/s3"
+  project     = var.project
+  environment = var.environment
+}
+
+module "ecs" {
+  source                = "./modules/ecs"
+  project               = var.project
+  environment           = var.environment
+  vpc_id                = module.vpc.vpc_id
+  public_subnet_ids     = module.vpc.public_subnet_ids
+  private_subnet_ids    = module.vpc.private_subnet_ids
+  alb_security_group_id = module.vpc.alb_security_group_id
+  api_security_group_id = module.vpc.api_security_group_id
+  web_security_group_id = module.vpc.web_security_group_id
+  api_image             = var.api_image
+  web_image             = var.web_image
+  db_host               = module.rds.address
+  db_name               = var.db_name
+  db_secret_arn         = module.rds.master_secret_arn
+  documents_bucket_arn  = module.s3.documents_bucket_arn
+  reports_bucket_arn    = module.s3.reports_bucket_arn
+  extraction_queue_url  = module.sqs_lambda.queue_url
+  extraction_queue_arn  = module.sqs_lambda.queue_arn
+}
+
+module "sqs_lambda" {
+  source               = "./modules/sqs-lambda"
+  project              = var.project
+  environment          = var.environment
+  vpc_id               = module.vpc.vpc_id
+  private_subnet_ids   = module.vpc.private_subnet_ids
+  security_group_id    = module.vpc.worker_security_group_id
+  enable_worker        = var.enable_worker
+  worker_zip_path      = var.worker_zip_path
+  documents_bucket_arn = module.s3.documents_bucket_arn
+  db_host              = module.rds.address
+  db_name              = var.db_name
+  db_secret_arn        = module.rds.master_secret_arn
+}
+
+module "cloudfront" {
+  source                 = "./modules/cloudfront"
+  project                = var.project
+  environment            = var.environment
+  alb_dns_name           = module.ecs.alb_dns_name
+  pwa_bucket_id          = module.s3.pwa_bucket_id
+  pwa_bucket_arn         = module.s3.pwa_bucket_arn
+  pwa_bucket_domain_name = module.s3.pwa_bucket_regional_domain_name
+}
+
+module "alarms" {
+  source                = "./modules/alarms"
+  project               = var.project
+  environment           = var.environment
+  billing_threshold_usd = var.billing_alarm_threshold_usd
+  alert_email           = var.alert_email
+  ecs_cluster_name      = module.ecs.cluster_name
+  api_service_name      = module.ecs.api_service_name
+  web_service_name      = module.ecs.web_service_name
+  db_instance_id        = module.rds.instance_id
+  alb_arn_suffix        = module.ecs.alb_arn_suffix
+
+  providers = {
+    aws         = aws
+    aws.useast1 = aws.useast1
+  }
+}
