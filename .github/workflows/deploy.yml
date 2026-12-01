@@ -1,0 +1,258 @@
+# Deploy — roda em push para main.
+# Staging aplica e publica automaticamente. Produção é protegida pelo
+# GitHub Environment `production` (configurar revisores obrigatórios em
+# Settings > Environments > production — esse é o "gated" do plano).
+#
+# Pré-requisitos (ver docs/deploy.md): role OIDC na AWS (secret
+# AWS_DEPLOY_ROLE_ARN), conta (secret AWS_ACCOUNT_ID) e e-mail de alertas
+# (variable ALERT_EMAIL). O bucket de state do Terraform precisa existir
+# (bootstrap, docs/deploy.md).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: sa-east-1
+  TERRAFORM_VERSION: 1.9.8
+
+jobs:
+  terraform-staging:
+    name: terraform (staging)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - run: terraform init -input=false
+      - run: terraform apply -auto-approve -input=false -var="alert_email=${{ vars.ALERT_EMAIL }}"
+      - id: outputs
+        run: |
+          echo "api_ecr=$(terraform output -raw api_ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "web_ecr=$(terraform output -raw web_ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "pwa_bucket=$(terraform output -raw pwa_bucket_name)" >> "$GITHUB_OUTPUT"
+          echo "cf_domain=$(terraform output -raw cloudfront_domain_name)" >> "$GITHUB_OUTPUT"
+    outputs:
+      api_ecr: ${{ steps.outputs.outputs.api_ecr }}
+      web_ecr: ${{ steps.outputs.outputs.web_ecr }}
+      pwa_bucket: ${{ steps.outputs.outputs.pwa_bucket }}
+      cf_domain: ${{ steps.outputs.outputs.cf_domain }}
+
+  deploy-api-staging:
+    name: api (staging)
+    needs: terraform-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: build + push da imagem da API
+        working-directory: apps/api
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
+        run: |
+          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker push "$ECR:latest"
+          docker push "$ECR:${{ github.sha }}"
+      - name: cria/atualiza o serviço ECS com a imagem
+        working-directory: infra/terraform/envs/staging
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="api_image=$ECR:${{ github.sha }}"
+      - name: força novo deploy do serviço (se já existir)
+        run: |
+          aws ecs update-service \
+            --cluster oncotimeline-staging \
+            --service oncotimeline-staging-api \
+            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+
+  deploy-web-staging:
+    name: web (staging)
+    needs: terraform-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: build + push da imagem da web do médico
+        working-directory: apps/web-doctor
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+        run: |
+          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker push "$ECR:latest"
+          docker push "$ECR:${{ github.sha }}"
+      - name: cria/atualiza o serviço ECS com a imagem
+        working-directory: infra/terraform/envs/staging
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="web_image=$ECR:${{ github.sha }}"
+      - name: força novo deploy do serviço (se já existir)
+        run: |
+          aws ecs update-service \
+            --cluster oncotimeline-staging \
+            --service oncotimeline-staging-web-doctor \
+            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+      - name: publica o app do paciente (PWA) no S3
+        working-directory: apps/web-patient
+        env:
+          PWA_BUCKET: ${{ needs.terraform-staging.outputs.pwa_bucket }}
+        run: |
+          npm ci
+          npm run build
+          aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
+      - name: invalida o cache do CloudFront (staging)
+        working-directory: infra/terraform/envs/staging
+        run: |
+          DIST_ID=$(terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
+          if [ -n "$DIST_ID" ]; then
+            aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
+          fi
+
+  terraform-production:
+    name: terraform (production)
+    needs: deploy-web-staging
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - run: terraform init -input=false
+      - run: terraform apply -auto-approve -input=false -var="alert_email=${{ vars.ALERT_EMAIL }}"
+      - id: outputs
+        run: |
+          echo "api_ecr=$(terraform output -raw api_ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "web_ecr=$(terraform output -raw web_ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "pwa_bucket=$(terraform output -raw pwa_bucket_name)" >> "$GITHUB_OUTPUT"
+    outputs:
+      api_ecr: ${{ steps.outputs.outputs.api_ecr }}
+      web_ecr: ${{ steps.outputs.outputs.web_ecr }}
+      pwa_bucket: ${{ steps.outputs.outputs.pwa_bucket }}
+
+  deploy-api-production:
+    name: api (production)
+    needs: terraform-production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: build + push da imagem da API
+        working-directory: apps/api
+        env:
+          ECR: ${{ needs.terraform-production.outputs.api_ecr }}
+        run: |
+          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker push "$ECR:latest"
+          docker push "$ECR:${{ github.sha }}"
+      - name: cria/atualiza o serviço ECS com a imagem
+        working-directory: infra/terraform/envs/production
+        env:
+          ECR: ${{ needs.terraform-production.outputs.api_ecr }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="api_image=$ECR:${{ github.sha }}"
+      - name: força novo deploy do serviço (se já existir)
+        run: |
+          aws ecs update-service \
+            --cluster oncotimeline-production \
+            --service oncotimeline-production-api \
+            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+
+  deploy-web-production:
+    name: web (production)
+    needs: terraform-production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: build + push da imagem da web do médico
+        working-directory: apps/web-doctor
+        env:
+          ECR: ${{ needs.terraform-production.outputs.web_ecr }}
+        run: |
+          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker push "$ECR:latest"
+          docker push "$ECR:${{ github.sha }}"
+      - name: cria/atualiza o serviço ECS com a imagem
+        working-directory: infra/terraform/envs/production
+        env:
+          ECR: ${{ needs.terraform-production.outputs.web_ecr }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="web_image=$ECR:${{ github.sha }}"
+      - name: força novo deploy do serviço (se já existir)
+        run: |
+          aws ecs update-service \
+            --cluster oncotimeline-production \
+            --service oncotimeline-production-web-doctor \
+            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+      - name: publica o app do paciente (PWA) no S3
+        working-directory: apps/web-patient
+        env:
+          PWA_BUCKET: ${{ needs.terraform-production.outputs.pwa_bucket }}
+        run: |
+          npm ci
+          npm run build
+          aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
+      - name: invalida o cache do CloudFront (production)
+        working-directory: infra/terraform/envs/production
+        run: |
+          DIST_ID=$(terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
+          if [ -n "$DIST_ID" ]; then
+            aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
+          fi
+
