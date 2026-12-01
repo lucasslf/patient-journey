@@ -130,6 +130,7 @@ paths:
       operationId: logout
       security:
         - bearerAuth: []
+      x-papeis: [medico, paciente]
       requestBody:
         required: true
         content:
