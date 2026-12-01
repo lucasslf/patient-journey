@@ -100,6 +100,23 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!--
+      Spring Boot 4 divide o test starter por tecnologia: os slices só
+      existem com o starter correspondente. @DataJpaTest vive em
+      spring-boot-starter-data-jpa-test e @AutoConfigureTestDatabase em
+      spring-boot-starter-jdbc-test (o primeiro não traz o segundo).
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jdbc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
