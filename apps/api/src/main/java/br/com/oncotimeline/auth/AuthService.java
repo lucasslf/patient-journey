@@ -66,7 +66,7 @@ public class AuthService {
     }
     user.setUltimoLoginEm(Instant.now());
     userRepository.save(user);
-    TokenResponse tokens = issueTokens(user);
+    AuthDtos.TokenResponse tokens = issueTokens(user);
     auditService.registrar(atorTipoDe(user), user.getId(), "login", "sessao", null, null);
     return tokens;
   }
