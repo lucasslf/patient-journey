@@ -41,6 +41,7 @@ public class AuditLog {
 
   // Nulo só em `falha_login` (ator desconhecido — a autenticação falhou).
   @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "ator_tipo")
   private AtorTipo atorTipo;
 
@@ -66,6 +67,7 @@ public class AuditLog {
   private String metadados = "{}";
 
   @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "resultado", nullable = false)
   private AuditResultado resultado = AuditResultado.OK;
 }

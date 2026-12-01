@@ -14,7 +14,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 /** Identidade de login (médico ou paciente). Um login por pessoa; sem papel de admin. */
 @Entity
@@ -34,7 +36,10 @@ public class User {
   @Column(name = "senha_hash", nullable = false)
   private String senhaHash;
 
+  // Postgres enum (papel_usuario): @Enumerated sozinho liga como VARCHAR e
+  // o Postgres recusa. NAMED_ENUM liga com o tipo enum do banco.
   @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "papel", nullable = false)
   private PapelUsuario papel;
 

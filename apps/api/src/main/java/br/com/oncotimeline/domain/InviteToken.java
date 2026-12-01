@@ -18,6 +18,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Convite individualizado (PRD RF-01/RF-02). O banco guarda só o hash SHA-256
@@ -42,6 +44,7 @@ public class InviteToken {
   private String tokenHash;
 
   @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "status", nullable = false)
   private InviteStatus status = InviteStatus.PENDENTE;
 

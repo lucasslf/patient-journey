@@ -19,7 +19,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Perfil do paciente. Um médico responsável por paciente no MVP (RF-05).
@@ -51,6 +53,7 @@ public class Patient {
   private LocalDate dataNascimento;
 
   @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "sexo", nullable = false)
   private SexoPaciente sexo;
 
