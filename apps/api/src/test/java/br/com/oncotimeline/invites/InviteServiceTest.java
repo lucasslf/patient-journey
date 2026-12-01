@@ -54,6 +54,14 @@ class InviteServiceTest {
     when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(2L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
         .thenReturn(1L);
+    // O save real (Hibernate) preenche o id na própria entidade; o mock
+    // precisa emular isso, senão InviteService.criarConvite dá NPE ao
+    // auditar com invite.getId().
+    when(inviteTokenRepository.save(any(InviteToken.class))).thenAnswer(invocation -> {
+      InviteToken token = invocation.getArgument(0);
+      token.setId(UUID.randomUUID());
+      return token;
+    });
 
     InviteDtos.ConviteCriado criado =
         inviteService.criarConvite(doctor.getUser().getId());
