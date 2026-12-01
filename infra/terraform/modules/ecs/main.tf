@@ -1,0 +1,402 @@
+# ECS Fargate — API REST (quando a imagem existir) + web do médico (Next.js SSR).
+# Piloto: 0.25 vCPU / 0.5 GB por tarefa, 1 tarefa por serviço.
+# Os serviços só são criados quando a imagem correspondente é informada
+# (api_image / web_image). A API é Java 21 + Spring Boot; a web do médico
+# é Next.js. Ambas são construídas pelo CI e publicadas no ECR daqui.
+
+# -----------------------------------------------------------------------------
+# ECR
+# -----------------------------------------------------------------------------
+resource "aws_ecr_repository" "api" {
+  name                 = "${var.project}-${var.environment}-api"
+  image_tag_mutability = "MUTABLE"
+  force_delete         = true
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_repository" "web" {
+  name                 = "${var.project}-${var.environment}-web-doctor"
+  image_tag_mutability = "MUTABLE"
+  force_delete         = true
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "api" {
+  repository = aws_ecr_repository.api.name
+
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Manter as 10 imagens mais recentes"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 10
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
+resource "aws_ecr_lifecycle_policy" "web" {
+  repository = aws_ecr_repository.web.name
+
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Manter as 10 imagens mais recentes"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 10
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
+# -----------------------------------------------------------------------------
+# Cluster
+# -----------------------------------------------------------------------------
+resource "aws_ecs_cluster" "main" {
+  name = "${var.project}-${var.environment}"
+
+  setting {
+    name  = "containerInsights"
+    value = "disabled" # Piloto: métricas básicas do ECS já cobrem o necessário.
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Segredo de assinatura do JWT (gerado aqui; nunca em variável ou repositório)
+# -----------------------------------------------------------------------------
+resource "random_password" "jwt_secret" {
+  length  = 64
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "jwt" {
+  name        = "${var.project}-${var.environment}-jwt-secret"
+  description = "Segredo de assinatura dos JWTs (${var.project}/${var.environment})."
+}
+
+resource "aws_secretsmanager_secret_version" "jwt" {
+  secret_id     = aws_secretsmanager_secret.jwt.id
+  secret_string = random_password.jwt_secret.result
+}
+
+# -----------------------------------------------------------------------------
+# IAM
+# -----------------------------------------------------------------------------
+resource "aws_iam_role" "execution" {
+  name = "${var.project}-${var.environment}-ecs-execution"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "execution" {
+  role       = aws_iam_role.execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+resource "aws_iam_role_policy" "execution_secrets" {
+  name = "read-secrets"
+  role = aws_iam_role.execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action   = ["secretsmanager:GetSecretValue"]
+      Effect   = "Allow"
+      Resource = [var.db_secret_arn, aws_secretsmanager_secret.jwt.arn]
+    }]
+  })
+}
+
+resource "aws_iam_role" "api_task" {
+  name = "${var.project}-${var.environment}-api-task"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "api_task" {
+  name = "api-access"
+  role = aws_iam_role.api_task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "S3DocumentosRelatorios"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Effect   = "Allow"
+        Resource = ["${var.documents_bucket_arn}/*", "${var.reports_bucket_arn}/*"]
+      },
+      {
+        Sid      = "SQSEnvioExtracao"
+        Action   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+        Effect   = "Allow"
+        Resource = [var.extraction_queue_arn]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role" "web_task" {
+  name = "${var.project}-${var.environment}-web-task"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+
+# -----------------------------------------------------------------------------
+# Logs
+# -----------------------------------------------------------------------------
+resource "aws_cloudwatch_log_group" "api" {
+  name              = "/ecs/${var.project}-${var.environment}-api"
+  retention_in_days = 30
+}
+
+resource "aws_cloudwatch_log_group" "web" {
+  name              = "/ecs/${var.project}-${var.environment}-web-doctor"
+  retention_in_days = 30
+}
+
+# -----------------------------------------------------------------------------
+# ALB — HTTP por enquanto. TODO (antes do piloto): domínio + certificado ACM
+# e listener HTTPS 443 com redirect de HTTP para HTTPS. Ver docs/deploy.md.
+# Roteamento: /api/* -> API; o resto -> web do médico (basePath /medico).
+# -----------------------------------------------------------------------------
+resource "aws_lb" "main" {
+  name               = "${var.project}-${var.environment}-alb"
+  internal           = false
+  load_balancer_type = "application"
+  security_groups    = [var.alb_security_group_id]
+  subnets            = var.public_subnet_ids
+}
+
+resource "aws_lb_target_group" "api" {
+  name        = "${var.project}-${var.environment}-api"
+  port        = var.api_port
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = var.vpc_id
+
+  health_check {
+    path                = "/health"
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = 5
+    interval            = 30
+  }
+}
+
+resource "aws_lb_target_group" "web" {
+  name        = "${var.project}-${var.environment}-web"
+  port        = var.web_port
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = var.vpc_id
+
+  health_check {
+    # Rota de health da web do médico (apps/web-doctor, basePath /medico).
+    path                = "/medico/api/health"
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = 5
+    interval            = 30
+  }
+}
+
+resource "aws_lb_listener" "http" {
+  load_balancer_arn = aws_lb.main.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+}
+
+resource "aws_lb_listener_rule" "api" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/*"]
+    }
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Task definitions
+# -----------------------------------------------------------------------------
+resource "aws_ecs_task_definition" "api" {
+  count = var.api_image != "" ? 1 : 0
+
+  family                   = "${var.project}-${var.environment}-api"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.api_task.arn
+
+  container_definitions = jsonencode([{
+    name      = "api"
+    image     = var.api_image
+    essential = true
+
+    portMappings = [{ containerPort = var.api_port, protocol = "tcp" }]
+
+    environment = [
+      { name = "DB_HOST", value = var.db_host },
+      { name = "DB_PORT", value = "5432" },
+      { name = "DB_NAME", value = var.db_name },
+      { name = "S3_DOCUMENTS_BUCKET", value = var.documents_bucket_arn },
+      { name = "S3_REPORTS_BUCKET", value = var.reports_bucket_arn },
+      { name = "SQS_EXTRACTION_QUEUE_URL", value = var.extraction_queue_url },
+      { name = "PORT", value = tostring(var.api_port) }
+    ]
+
+    secrets = [
+      { name = "DB_PASSWORD", valueFrom = "${var.db_secret_arn}:password::" },
+      { name = "JWT_SECRET", valueFrom = aws_secretsmanager_secret.jwt.arn }
+    ]
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.api.name
+        awslogs-region        = var.aws_region
+        awslogs-stream-prefix = "api"
+      }
+    }
+  }])
+}
+
+resource "aws_ecs_task_definition" "web" {
+  count = var.web_image != "" ? 1 : 0
+
+  family                   = "${var.project}-${var.environment}-web-doctor"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.web_task.arn
+
+  container_definitions = jsonencode([{
+    name      = "web"
+    image     = var.web_image
+    essential = true
+
+    portMappings = [{ containerPort = var.web_port, protocol = "tcp" }]
+
+    environment = [
+      # A web chama a API pelo mesmo domínio (/api), via CloudFront.
+      { name = "NEXT_PUBLIC_API_BASE_URL", value = "/api" },
+      { name = "PORT", value = tostring(var.web_port) },
+      { name = "HOSTNAME", value = "0.0.0.0" }
+    ]
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.web.name
+        awslogs-region        = var.aws_region
+        awslogs-stream-prefix = "web"
+      }
+    }
+  }])
+}
+
+# -----------------------------------------------------------------------------
+# Services (só existem quando a imagem foi informada)
+# -----------------------------------------------------------------------------
+resource "aws_ecs_service" "api" {
+  count = var.api_image != "" ? 1 : 0
+
+  name            = "${var.project}-${var.environment}-api"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.api[0].arn
+  desired_count   = 1
+  launch_type     = "FARGATE"
+
+  network_configuration {
+    subnets          = var.private_subnet_ids
+    security_groups  = [var.api_security_group_id]
+    assign_public_ip = false
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.api.arn
+    container_name   = "api"
+    container_port   = var.api_port
+  }
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+}
+
+resource "aws_ecs_service" "web" {
+  count = var.web_image != "" ? 1 : 0
+
+  name            = "${var.project}-${var.environment}-web-doctor"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.web[0].arn
+  desired_count   = 1
+  launch_type     = "FARGATE"
+
+  network_configuration {
+    subnets          = var.private_subnet_ids
+    security_groups  = [var.web_security_group_id]
+    assign_public_ip = false
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.web.arn
+    container_name   = "web"
+    container_port   = var.web_port
+  }
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+}
