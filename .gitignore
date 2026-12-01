@@ -1,0 +1,23 @@
+# Dependências e build
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# Terraform (state local e credenciais nunca entram no repo)
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform/
+terraform.tfstate.backup
+*.tfplan
+crash.log
+
+# Logs e SO
+*.log
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
