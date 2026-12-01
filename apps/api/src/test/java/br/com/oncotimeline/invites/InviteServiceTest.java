@@ -1,0 +1,137 @@
+package br.com.oncotimeline.invites;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.common.ApiException;
+import br.com.oncotimeline.domain.Doctor;
+import br.com.oncotimeline.domain.DoctorRepository;
+import br.com.oncotimeline.domain.InviteStatus;
+import br.com.oncotimeline.domain.InviteToken;
+import br.com.oncotimeline.domain.InviteTokenRepository;
+import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.domain.User;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class InviteServiceTest {
+
+  @Mock
+  private DoctorRepository doctorRepository;
+  @Mock
+  private PatientRepository patientRepository;
+  @Mock
+  private InviteTokenRepository inviteTokenRepository;
+  @Mock
+  private AuditService auditService;
+
+  private InviteService inviteService;
+
+  @BeforeEach
+  void setup() {
+    inviteService = new InviteService(doctorRepository, patientRepository,
+        inviteTokenRepository, auditService, 30, 5, "https://app.oncotimeline.local");
+  }
+
+  @Test
+  void criarConviteComVagasLivresDevolveLinkUmaVez() {
+    Doctor doctor = doctor();
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(2L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
+        .thenReturn(1L);
+
+    InviteDtos.ConviteCriado criado =
+        inviteService.criarConvite(doctor.getUser().getId());
+
+    assertEquals(InviteStatus.PENDENTE, criado.status());
+    assertTrue(criado.link().startsWith("https://app.oncotimeline.local/cadastro?token="));
+    assertTrue(criado.link().length() > 60); // link + token opaco
+    verify(inviteTokenRepository).save(any(InviteToken.class));
+  }
+
+  @Test
+  void criarConviteCom5VagasOcupadasRetorna409() {
+    Doctor doctor = doctor();
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(3L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
+        .thenReturn(2L);
+
+    ApiException erro = assertThrows(ApiException.class,
+        () -> inviteService.criarConvite(doctor.getUser().getId()));
+
+    assertEquals("limite_vagas", erro.getCodigo());
+    assertEquals(409, erro.getStatus().value());
+    verify(inviteTokenRepository, never()).save(any());
+  }
+
+  @Test
+  void detalharConviteDeOutroMedicoRetorna403() {
+    Doctor doctor = doctor();
+    UUID outroDoctorId = UUID.randomUUID();
+    InviteToken invite = new InviteToken();
+    invite.setId(UUID.randomUUID());
+    Doctor outro = new Doctor();
+    outro.setId(outroDoctorId);
+    invite.setDoctor(outro);
+    invite.setStatus(InviteStatus.PENDENTE);
+    invite.setExpiraEm(Instant.now().plusSeconds(3600));
+
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(inviteTokenRepository.findById(invite.getId()))
+        .thenReturn(Optional.of(invite));
+
+    ApiException erro = assertThrows(ApiException.class,
+        () -> inviteService.detalharConvite(doctor.getUser().getId(), invite.getId()));
+
+    assertEquals("acesso_negado", erro.getCodigo());
+    assertEquals(403, erro.getStatus().value());
+  }
+
+  @Test
+  void revogarConviteNaoPendenteRetorna409() {
+    Doctor doctor = doctor();
+    InviteToken invite = new InviteToken();
+    invite.setId(UUID.randomUUID());
+    invite.setDoctor(doctor);
+    invite.setStatus(InviteStatus.ACEITO);
+
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(inviteTokenRepository.findById(invite.getId()))
+        .thenReturn(Optional.of(invite));
+
+    ApiException erro = assertThrows(ApiException.class,
+        () -> inviteService.revogarConvite(doctor.getUser().getId(), invite.getId()));
+
+    assertEquals("convite_nao_pendente", erro.getCodigo());
+    assertEquals(409, erro.getStatus().value());
+  }
+
+  private static Doctor doctor() {
+    User user = new User();
+    user.setId(UUID.randomUUID());
+    Doctor doctor = new Doctor();
+    doctor.setId(UUID.randomUUID());
+    doctor.setUser(user);
+    doctor.setNome("Dra. Teste");
+    return doctor;
+  }
+}
