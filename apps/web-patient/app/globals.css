@@ -1,0 +1,30 @@
+/* Estilos mínimos do shell (Fase 0). O desenho visual definitivo entra
+   com as telas, nas fases seguintes. */
+
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1a1a1a;
+  background: #ffffff;
+}
+
+body {
+  margin: 0;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+}
+
+nav a {
+  margin-right: 1rem;
+}
+
+.aviso {
+  border: 1px solid #d9a400;
+  background: #fff8e1;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+}
