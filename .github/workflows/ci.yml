@@ -46,10 +46,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: build da imagem da API
         working-directory: apps/api
-        run: docker build -t oncotimeline-api:ci .
+        run: |
+          # O Maven Central às vezes devolve 429 (rate limit) no download
+          # do parent POM — tenta até 3 vezes antes de falhar.
+          for tentativa in 1 2 3; do
+            if docker build -t oncotimeline-api:ci .; then
+              exit 0
+            fi
+            echo "build falhou (tentativa $tentativa/3); aguardando 30s..."
+            sleep 30
+          done
+          echo "build da imagem da API falhou após 3 tentativas"
+          exit 1
       - name: build da imagem da web do médico
         working-directory: apps/web-doctor
-        run: docker build -t oncotimeline-web-doctor:ci .
+        run: |
+          for tentativa in 1 2 3; do
+            if docker build -t oncotimeline-web-doctor:ci .; then
+              exit 0
+            fi
+            echo "build falhou (tentativa $tentativa/3); aguardando 30s..."
+            sleep 30
+          done
+          echo "build da imagem da web do médico falhou após 3 tentativas"
+          exit 1
 
   terraform:
     name: terraform
