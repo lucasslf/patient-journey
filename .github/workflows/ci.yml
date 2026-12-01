@@ -8,6 +8,12 @@ on:
   push:
     branches: [main]
 
+# Cancela runs antigas do mesmo PR quando chega um push novo (o push para
+# main nunca é cancelado — o deploy depende do CI da main).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   web:
     name: web (${{ matrix.app }})
@@ -29,6 +35,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  docker:
+    name: docker (build das imagens)
+    # O deploy só constrói as imagens no push para main, depois do
+    # terraform apply — um Dockerfile quebrado só falharia lá. Aqui o
+    # build roda em todo PR, sem push para o ECR.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build da imagem da API
+        working-directory: apps/api
+        run: docker build -t oncotimeline-api:ci .
+      - name: build da imagem da web do médico
+        working-directory: apps/web-doctor
+        run: docker build -t oncotimeline-web-doctor:ci .
 
   terraform:
     name: terraform
@@ -99,6 +120,43 @@ jobs:
           mvn -B -ntp flyway:validate \
             -Dflyway.url=jdbc:postgresql://localhost:5432/oncotimeline_test \
             -Dflyway.user=postgres -Dflyway.password=postgres
+      - name: smoke test — sobe o jar e chama /health
+        # O `mvn verify` testa fatias (unit + @DataJpaTest), mas não prova
+        # que a aplicação sobe inteira — um erro de fiação do Spring ou
+        # uma propriedade com o nome errado (o Boot 4 ignora as antigas
+        # em silêncio) só aparece no boot. O /health é público e não
+        # toca em banco; o Flyway roda no startup contra o banco de teste.
+        env:
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_NAME: oncotimeline_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          PORT: "8080"
+        run: |
+          JAR="$(ls target/*.jar | head -n 1)"
+          echo "jar: $JAR"
+          nohup java -jar "$JAR" > /tmp/api-smoke.log 2>&1 &
+          echo $! > /tmp/api-smoke.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health | grep -q '"status"'; then
+              echo "API respondeu /health"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API não respondeu /health em 60s"
+          cat /tmp/api-smoke.log
+          exit 1
+      - name: para a API do smoke test
+        if: always()
+        run: kill "$(cat /tmp/api-smoke.pid)" 2>/dev/null || true
+      - name: relatórios de teste (em caso de falha)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: apps/api/target/surefire-reports
 
   database:
     name: database (migração V1)
