@@ -54,10 +54,15 @@
       <version>2.18.3</version>
     </dependency>
 
-    <!-- Migrações versionadas (o schema vive em src/main/resources/db/migration). -->
+    <!--
+      Migrações versionadas (o schema vive em src/main/resources/db/migration).
+      No Boot 4 o auto-configuration do Flyway vive no starter
+      spring-boot-starter-flyway — só o flyway-core não basta: sem o
+      starter, nem a aplicação nem o @DataJpaTest aplicam as migrações.
+    -->
     <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-core</artifactId>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
     </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
