@@ -24,9 +24,10 @@ ENV HOSTNAME="0.0.0.0"
 RUN addgroup --system --gid 1001 nodejs \
  && adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Sem COPY de /app/public: a web do médico não tem assets estáticos (não
+# existe public/ no projeto). Se um dia houver, o COPY volta aqui.
 
 USER nextjs
 EXPOSE 3000
