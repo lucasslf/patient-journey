@@ -24,6 +24,24 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = var.alert_email
 }
 
+# O alarme de billing vive em us-east-1 e só aceita ações na mesma região:
+# apontar para o tópico de sa-east-1 falha com "Invalid region sa-east-1
+# specified. Only us-east-1 is supported." Por isso um tópico próprio lá.
+resource "aws_sns_topic" "billing_alarms" {
+  provider = aws.useast1
+
+  name = "${var.project}-${var.environment}-billing-alarms"
+}
+
+resource "aws_sns_topic_subscription" "billing_email" {
+  provider = aws.useast1
+
+  count     = var.alert_email != "" ? 1 : 0
+  topic_arn = aws_sns_topic.billing_alarms.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
 # Custo estimado mensal (USD). Métrica publicada com atraso de ~6h.
 resource "aws_cloudwatch_metric_alarm" "billing" {
   provider = aws.useast1
@@ -43,7 +61,7 @@ resource "aws_cloudwatch_metric_alarm" "billing" {
     Currency = "USD"
   }
 
-  alarm_actions = [aws_sns_topic.alarms.arn]
+  alarm_actions = [aws_sns_topic.billing_alarms.arn]
 }
 
 # CPU do serviço da API (só existe quando o serviço existe).
