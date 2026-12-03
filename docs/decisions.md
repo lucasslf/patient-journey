@@ -23,6 +23,7 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 | API — Jackson | **Jackson 2 fixado em 2.18.3** | Boot 4.1.3 empacota Jackson 3 e não põe Jackson 2 no classpath; o BOM não gerencia `com.fasterxml.jackson`. Sem o pin, as anotações Jackson 2 do código não compilariam. |
 | API — enums | Labels do ENUM Postgres em MAIÚSCULAS; API serializa em minúsculas | Mapeamento JPA 1:1 via `@Enumerated(EnumType.STRING)` + `@JsonValue`/`@JsonCreator` nos enums. |
 | API — convite | Token em claro só na resposta de criação (campo `@Transient`) | O banco guarda só o hash SHA-256; o link nunca é reexibido. |
+| Idioma do código/UI | **Código em inglês; UI em pt-BR como tradução principal** | Decisão do usuário (2026-11-30). Vale para código novo da Fase 1 em diante; a Fase 0 foi mergeada como estava, em português. |
 | API — seed de médicos | Operador cria no banco com hash BCrypt (`BCryptHashGenerator`) | Sem endpoint de cadastro de médico no MVP; o onboarding vira processo quando o piloto existir. |
 
 ## Abertas (não decidir silenciosamente)

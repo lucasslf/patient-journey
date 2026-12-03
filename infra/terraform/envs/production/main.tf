@@ -16,10 +16,31 @@ terraform {
   }
 }
 
+variable "alert_email" {
+  description = "E-mail que recebe os alarmes (billing, ECS, RDS, ALB)."
+  type        = string
+  default     = ""
+}
+
+variable "api_image" {
+  description = "Imagem da API no ECR. Vazio = serviço da API não é criado."
+  type        = string
+  default     = ""
+}
+
+variable "web_image" {
+  description = "Imagem da web do médico no ECR. Vazio = serviço não é criado."
+  type        = string
+  default     = ""
+}
+
 module "patient_journey" {
   source = "../.."
 
   environment = "production"
+  alert_email = var.alert_email
+  api_image   = var.api_image
+  web_image   = var.web_image
 
   # Produção: trava contra exclusão acidental do banco.
   db_deletion_protection = true
