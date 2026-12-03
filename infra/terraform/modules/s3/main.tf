@@ -18,8 +18,9 @@ locals {
       description = "PDFs de relatório gerados para o médico."
     }
     pwa = {
-      name        = "${var.project}-${var.environment}-pwa-${random_pet.suffix.id}"
-      description = "Export estático do app do paciente (PWA), servido pelo CloudFront."
+      name = "${var.project}-${var.environment}-pwa-${random_pet.suffix.id}"
+      # Sem parênteses/vírgula: valores de tag do S3 rejeitam esses caracteres.
+      description = "Export estático do app do paciente PWA servido pelo CloudFront."
     }
   }
 }
