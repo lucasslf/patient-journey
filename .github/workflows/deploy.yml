@@ -22,6 +22,7 @@ env:
   TERRAFORM_VERSION: 1.9.8
 
 jobs:
+
   terraform-staging:
     name: terraform (staging)
     runs-on: ubuntu-latest
@@ -63,9 +64,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: build + push da imagem da API
         working-directory: apps/api
         env:
@@ -74,27 +72,10 @@ jobs:
           docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
-      - name: cria/atualiza o serviço ECS com a imagem
-        working-directory: infra/terraform/envs/staging
-        env:
-          ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
-        run: |
-          terraform init -input=false
-          terraform apply -auto-approve -input=false \
-            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="api_image=$ECR:${{ github.sha }}"
-      - name: força novo deploy do serviço (se já existir)
-        run: |
-          aws ecs update-service \
-            --cluster oncotimeline-staging \
-            --service oncotimeline-staging-api \
-            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
 
   deploy-web-staging:
     name: web (staging)
-    # Serialized after api: both jobs terraform-apply the same
-    # staging state and would contend for the state lock.
-    needs: [terraform-staging, deploy-api-staging]
+    needs: terraform-staging
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,9 +85,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: build + push da imagem da web do médico
         working-directory: apps/web-doctor
         env:
@@ -115,21 +93,40 @@ jobs:
           docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
-      - name: cria/atualiza o serviço ECS com a imagem
+
+  deploy-staging:
+    name: deploy (staging)
+    # Single apply with BOTH images: applying with only one image
+    # variable set destroys the other ECS service (empty image =
+    # service not created).
+    needs: [terraform-staging, deploy-api-staging, deploy-web-staging]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: cria/atualiza os serviços ECS com as imagens
         working-directory: infra/terraform/envs/staging
         env:
-          ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+          API_ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
+          WEB_ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
         run: |
           terraform init -input=false
           terraform apply -auto-approve -input=false \
             -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="web_image=$ECR:${{ github.sha }}"
-      - name: força novo deploy do serviço (se já existir)
+            -var="api_image=$API_ECR:${{ github.sha }}" \
+            -var="web_image=$WEB_ECR:${{ github.sha }}"
+      - name: força novo deploy dos serviços
         run: |
-          aws ecs update-service \
-            --cluster oncotimeline-staging \
-            --service oncotimeline-staging-web-doctor \
-            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+          aws ecs update-service --cluster oncotimeline-staging \
+            --service oncotimeline-staging-api --force-new-deployment || true
+          aws ecs update-service --cluster oncotimeline-staging \
+            --service oncotimeline-staging-web-doctor --force-new-deployment || true
       - name: publica o app do paciente (PWA) no S3
         working-directory: apps/web-patient
         env:
@@ -148,7 +145,7 @@ jobs:
 
   terraform-production:
     name: terraform (production)
-    needs: deploy-web-staging
+    needs: deploy-staging
     runs-on: ubuntu-latest
     environment: production
     defaults:
@@ -188,9 +185,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: build + push da imagem da API
         working-directory: apps/api
         env:
@@ -199,25 +193,10 @@ jobs:
           docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
-      - name: cria/atualiza o serviço ECS com a imagem
-        working-directory: infra/terraform/envs/production
-        env:
-          ECR: ${{ needs.terraform-production.outputs.api_ecr }}
-        run: |
-          terraform init -input=false
-          terraform apply -auto-approve -input=false \
-            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="api_image=$ECR:${{ github.sha }}"
-      - name: força novo deploy do serviço (se já existir)
-        run: |
-          aws ecs update-service \
-            --cluster oncotimeline-production \
-            --service oncotimeline-production-api \
-            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
 
   deploy-web-production:
     name: web (production)
-    needs: [terraform-production, deploy-api-production]
+    needs: terraform-production
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -228,9 +207,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: build + push da imagem da web do médico
         working-directory: apps/web-doctor
         env:
@@ -239,21 +215,41 @@ jobs:
           docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
-      - name: cria/atualiza o serviço ECS com a imagem
+
+  deploy-production:
+    name: deploy (production)
+    # Single apply with BOTH images: applying with only one image
+    # variable set destroys the other ECS service (empty image =
+    # service not created).
+    needs: [terraform-production, deploy-api-production, deploy-web-production]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: cria/atualiza os serviços ECS com as imagens
         working-directory: infra/terraform/envs/production
         env:
-          ECR: ${{ needs.terraform-production.outputs.web_ecr }}
+          API_ECR: ${{ needs.terraform-production.outputs.api_ecr }}
+          WEB_ECR: ${{ needs.terraform-production.outputs.web_ecr }}
         run: |
           terraform init -input=false
           terraform apply -auto-approve -input=false \
             -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="web_image=$ECR:${{ github.sha }}"
-      - name: força novo deploy do serviço (se já existir)
+            -var="api_image=$API_ECR:${{ github.sha }}" \
+            -var="web_image=$WEB_ECR:${{ github.sha }}"
+      - name: força novo deploy dos serviços
         run: |
-          aws ecs update-service \
-            --cluster oncotimeline-production \
-            --service oncotimeline-production-web-doctor \
-            --force-new-deployment || echo "serviço ainda não existe (primeiro deploy cria via Terraform)"
+          aws ecs update-service --cluster oncotimeline-production \
+            --service oncotimeline-production-api --force-new-deployment || true
+          aws ecs update-service --cluster oncotimeline-production \
+            --service oncotimeline-production-web-doctor --force-new-deployment || true
       - name: publica o app do paciente (PWA) no S3
         working-directory: apps/web-patient
         env:
@@ -269,4 +265,3 @@ jobs:
           if [ -n "$DIST_ID" ]; then
             aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
           fi
-
