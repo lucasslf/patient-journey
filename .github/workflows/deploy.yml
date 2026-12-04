@@ -89,7 +89,9 @@ jobs:
 
   deploy-web-staging:
     name: web (staging)
-    needs: terraform-staging
+    # Serialized after api: both jobs terraform-apply the same
+    # staging state and would contend for the state lock.
+    needs: [terraform-staging, deploy-api-staging]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -206,7 +208,7 @@ jobs:
 
   deploy-web-production:
     name: web (production)
-    needs: terraform-production
+    needs: [terraform-production, deploy-api-production]
     runs-on: ubuntu-latest
     environment: production
     steps:
