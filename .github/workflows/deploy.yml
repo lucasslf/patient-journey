@@ -35,6 +35,28 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: build do worker de extração (worker.zip)
+        working-directory: apps
+        run: mvn -B -ntp package -DskipTests -pl worker -am
+      - name: Bedrock sem retenção de dados (data_retention_mode=none)
+        # Configuração da CONTA na região (vale também para produção, que
+        # compartilha a conta): nenhum prompt/resposta é gravado nem
+        # compartilhado com o provedor do modelo. Sem recurso Terraform no
+        # provider atual; a role de deploy precisa de
+        # bedrock:PutAccountDataRetention + bedrock:GetAccountDataRetention.
+        # Falha o deploy se não conseguir confirmar — o worker não sobe sem
+        # zero-retenção.
+        working-directory: .
+        run: |
+          aws bedrock put-account-data-retention --mode none --region "$AWS_REGION"
+          MODE="$(aws bedrock get-account-data-retention --region "$AWS_REGION" --query mode --output text)"
+          echo "data_retention_mode=$MODE"
+          test "$MODE" = "none"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -65,11 +87,11 @@ jobs:
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
       - name: build + push da imagem da API
-        working-directory: apps/api
+        working-directory: apps
         env:
           ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
         run: |
-          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker build -f api/Dockerfile -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 
@@ -107,6 +129,14 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: build do worker de extração (worker.zip)
+        working-directory: apps
+        run: mvn -B -ntp package -DskipTests -pl worker -am
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -157,6 +187,28 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: build do worker de extração (worker.zip)
+        working-directory: apps
+        run: mvn -B -ntp package -DskipTests -pl worker -am
+      - name: Bedrock sem retenção de dados (data_retention_mode=none)
+        # Configuração da CONTA na região (vale também para produção, que
+        # compartilha a conta): nenhum prompt/resposta é gravado nem
+        # compartilhado com o provedor do modelo. Sem recurso Terraform no
+        # provider atual; a role de deploy precisa de
+        # bedrock:PutAccountDataRetention + bedrock:GetAccountDataRetention.
+        # Falha o deploy se não conseguir confirmar — o worker não sobe sem
+        # zero-retenção.
+        working-directory: .
+        run: |
+          aws bedrock put-account-data-retention --mode none --region "$AWS_REGION"
+          MODE="$(aws bedrock get-account-data-retention --region "$AWS_REGION" --query mode --output text)"
+          echo "data_retention_mode=$MODE"
+          test "$MODE" = "none"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -186,11 +238,11 @@ jobs:
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
       - name: build + push da imagem da API
-        working-directory: apps/api
+        working-directory: apps
         env:
           ECR: ${{ needs.terraform-production.outputs.api_ecr }}
         run: |
-          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker build -f api/Dockerfile -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 

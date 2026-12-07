@@ -1,0 +1,231 @@
+package br.com.oncotimeline.worker;
+
+import br.com.oncotimeline.documents.DocumentCategory;
+import br.com.oncotimeline.documents.InvalidLabResultException;
+import br.com.oncotimeline.documents.LabResultInput;
+import br.com.oncotimeline.documents.LabResultNormalizer;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Validates the structured model output before anything is persisted.
+ * Structured outputs make malformed JSON unlikely, not impossible to misuse:
+ * category, dates, sizes, and lab rows are all re-checked here, lab rows go
+ * through the shared normalizer (Segmentados -&gt; neutrophils, Brazilian
+ * decimals, canonical units), and objective fields that name an
+ * interpretation/conclusion are dropped so doctor-only content cannot leak
+ * into patient-visible data even if the model misfiles it.
+ */
+public class ExtractionOutputParser {
+
+  private static final ZoneId BRAZIL_ZONE = ZoneId.of("America/Sao_Paulo");
+  private static final int MAX_LAB_RESULTS = 200;
+  private static final int MAX_OBJECTIVE_FIELDS = 100;
+  private static final int MAX_SHORT_TEXT = 500;
+  private static final int MAX_LONG_TEXT = 20_000;
+  private static final Set<String> DOCTOR_ONLY_FIELD_NAMES = Set.of(
+      "conclusion", "conclusao", "interpretation", "interpretacao", "insight",
+      "doctorcomment", "comentariomedico", "alert", "alerta", "report", "relatorio");
+
+  private final ObjectMapper objectMapper = new ObjectMapper();
+  private final LabResultNormalizer normalizer = new LabResultNormalizer();
+
+  public ParsedExtraction parse(String modelOutputJson) {
+    JsonNode root;
+    try {
+      root = objectMapper.readTree(modelOutputJson);
+    } catch (JsonProcessingException e) {
+      throw invalidOutput();
+    }
+    if (root == null || !root.isObject()) {
+      throw invalidOutput();
+    }
+
+    DocumentCategory category = category(root);
+    LocalDate documentDate = date(root.get("documentDate"));
+    String legibility = text(root.get("legibility"), 20);
+    if (!Set.of("clear", "partial", "illegible").contains(legibility)) {
+      throw invalidOutput();
+    }
+
+    JsonNode objective = root.get("objective");
+    JsonNode doctorOnly = root.get("doctorOnly");
+    if (objective == null || !objective.isObject()
+        || doctorOnly == null || !doctorOnly.isObject()) {
+      throw invalidOutput();
+    }
+
+    List<LabResultInput> labInputs = labInputs(root.get("labResults"));
+    ObjectNode objectiveData = objectiveData(objective);
+    ObjectNode doctorOnlyData = doctorOnlyData(doctorOnly);
+
+    if ("illegible".equals(legibility) && labInputs.isEmpty() && objectiveData.isEmpty()) {
+      throw new ExtractionFailure("illegible_document",
+          "Não foi possível ler este documento. Envie uma foto ou PDF mais nítido.");
+    }
+
+    List<LabResultNormalizer.NormalizedLabResult> labResults;
+    try {
+      labResults = normalizer.normalizeAll(labInputs, documentDate);
+    } catch (InvalidLabResultException e) {
+      throw new ExtractionFailure("invalid_lab_result", e.getMessage());
+    }
+
+    return new ParsedExtraction(
+        category, documentDate, writeJson(objectiveData), writeJson(doctorOnlyData),
+        labResults, legibility);
+  }
+
+  private DocumentCategory category(JsonNode root) {
+    String label = text(root.get("category"), 50);
+    try {
+      return DocumentCategory.fromLabel(label);
+    } catch (IllegalArgumentException e) {
+      throw invalidOutput();
+    }
+  }
+
+  private List<LabResultInput> labInputs(JsonNode node) {
+    if (node == null || !node.isArray() || node.size() > MAX_LAB_RESULTS) {
+      throw invalidOutput();
+    }
+    List<LabResultInput> inputs = new ArrayList<>();
+    for (JsonNode row : node) {
+      if (!row.isObject()) {
+        throw invalidOutput();
+      }
+      inputs.add(new LabResultInput(
+          textOrNull(row.get("parameterCode"), 100),
+          requiredText(row.get("parameterName"), 200),
+          textOrNull(row.get("value"), 100),
+          textOrNull(row.get("valueText"), 200),
+          textOrNull(row.get("unit"), 50),
+          textOrNull(row.get("referenceLow"), 100),
+          textOrNull(row.get("referenceHigh"), 100),
+          textOrNull(row.get("referenceText"), 200),
+          date(row.get("resultDate"))));
+    }
+    return inputs;
+  }
+
+  private ObjectNode objectiveData(JsonNode objective) {
+    ObjectNode data = objectMapper.createObjectNode();
+    putIfPresent(data, "examName", textOrNull(objective.get("examName"), MAX_SHORT_TEXT));
+    putIfPresent(data, "facilityName",
+        textOrNull(objective.get("facilityName"), MAX_SHORT_TEXT));
+    LocalDate collectionDate = date(objective.get("collectionDate"));
+    if (collectionDate != null) {
+      data.put("collectionDate", collectionDate.toString());
+    }
+    JsonNode fields = objective.get("fields");
+    if (fields == null || !fields.isArray() || fields.size() > MAX_OBJECTIVE_FIELDS) {
+      throw invalidOutput();
+    }
+    ArrayNode kept = objectMapper.createArrayNode();
+    for (JsonNode field : fields) {
+      if (!field.isObject()) {
+        throw invalidOutput();
+      }
+      String name = requiredText(field.get("name"), 200);
+      String value = requiredText(field.get("value"), 2_000);
+      if (DOCTOR_ONLY_FIELD_NAMES.contains(normalizedKey(name))) {
+        continue;
+      }
+      ObjectNode entry = objectMapper.createObjectNode();
+      entry.put("name", name);
+      entry.put("value", value);
+      kept.add(entry);
+    }
+    if (!kept.isEmpty()) {
+      data.set("fields", kept);
+    }
+    return data;
+  }
+
+  private ObjectNode doctorOnlyData(JsonNode doctorOnly) {
+    ObjectNode data = objectMapper.createObjectNode();
+    putIfPresent(data, "interpretation",
+        textOrNull(doctorOnly.get("interpretation"), MAX_LONG_TEXT));
+    putIfPresent(data, "conclusion",
+        textOrNull(doctorOnly.get("conclusion"), MAX_LONG_TEXT));
+    return data;
+  }
+
+  private LocalDate date(JsonNode node) {
+    String value = textOrNull(node, 20);
+    if (value == null) {
+      return null;
+    }
+    LocalDate parsed;
+    try {
+      parsed = LocalDate.parse(value);
+    } catch (DateTimeParseException e) {
+      throw invalidOutput();
+    }
+    if (parsed.isAfter(LocalDate.now(BRAZIL_ZONE)) || parsed.getYear() < 1900) {
+      throw invalidOutput();
+    }
+    return parsed;
+  }
+
+  private String requiredText(JsonNode node, int maxLength) {
+    String value = textOrNull(node, maxLength);
+    if (value == null) {
+      throw invalidOutput();
+    }
+    return value;
+  }
+
+  private String text(JsonNode node, int maxLength) {
+    return requiredText(node, maxLength);
+  }
+
+  /** Trimmed text, or null for JSON null/blank; anything else is invalid. */
+  private String textOrNull(JsonNode node, int maxLength) {
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    if (!node.isTextual() || node.asText().length() > maxLength) {
+      throw invalidOutput();
+    }
+    String trimmed = node.asText().trim();
+    return trimmed.isEmpty() ? null : trimmed;
+  }
+
+  private void putIfPresent(ObjectNode data, String field, String value) {
+    if (value != null) {
+      data.put(field, value);
+    }
+  }
+
+  private String writeJson(ObjectNode node) {
+    try {
+      return objectMapper.writeValueAsString(node);
+    } catch (JsonProcessingException e) {
+      throw invalidOutput();
+    }
+  }
+
+  private static String normalizedKey(String name) {
+    return Normalizer.normalize(name, Normalizer.Form.NFD)
+        .replaceAll("\\p{M}", "")
+        .toLowerCase(Locale.ROOT)
+        .replaceAll("[^a-z]", "");
+  }
+
+  private static ExtractionFailure invalidOutput() {
+    return new ExtractionFailure("invalid_extraction_output",
+        "Não foi possível extrair os dados deste documento. Tente enviar novamente.");
+  }
+}

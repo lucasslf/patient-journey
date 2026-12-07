@@ -65,6 +65,7 @@ module "sqs_lambda" {
   security_group_id     = module.vpc.worker_security_group_id
   enable_worker         = var.enable_worker
   worker_zip_path       = var.worker_zip_path
+  bedrock_model_id      = var.bedrock_model_id
   documents_bucket_arn  = module.s3.documents_bucket_arn
   documents_bucket_name = module.s3.documents_bucket_name
   db_host               = module.rds.address

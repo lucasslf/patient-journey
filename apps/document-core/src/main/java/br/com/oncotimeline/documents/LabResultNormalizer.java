@@ -1,6 +1,5 @@
 package br.com.oncotimeline.documents;
 
-import br.com.oncotimeline.common.ApiException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
@@ -10,14 +9,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
 
 /**
  * Normalizes objective lab data before it is stored. Brazilian decimal commas
  * and thousands separators are accepted; Segmentados maps to neutrophils.
+ *
+ * <p>Shared by the API (patient/doctor confirmation) and the extraction
+ * worker, so both apply exactly the same rules. Plain Java: no Spring, no
+ * HTTP types; invalid input raises {@link InvalidLabResultException}.
  */
-@Component
 public class LabResultNormalizer {
 
   private static final Map<String, String> PARAMETER_ALIASES = Map.ofEntries(
@@ -62,7 +62,7 @@ public class LabResultNormalizer {
       "eosinophils", "basophils");
 
   public List<NormalizedLabResult> normalizeAll(
-      List<DocumentDtos.LabResultInput> inputs, LocalDate documentDate) {
+      List<LabResultInput> inputs, LocalDate documentDate) {
     if (inputs == null) {
       return List.of();
     }
@@ -79,7 +79,7 @@ public class LabResultNormalizer {
     return normalized;
   }
 
-  public NormalizedLabResult normalize(DocumentDtos.LabResultInput input, LocalDate documentDate) {
+  public NormalizedLabResult normalize(LabResultInput input, LocalDate documentDate) {
     if (input == null || input.parameterName() == null || input.parameterName().isBlank()) {
       throw invalid("Informe o nome do parâmetro laboratorial.");
     }
@@ -151,7 +151,7 @@ public class LabResultNormalizer {
       }
       return new ParsedValue(comparator, new BigDecimal(normalized));
     } catch (NumberFormatException e) {
-      throw invalid("Valor laboratorial inválido: " + raw);
+      throw invalid("Valor laboratorial inválido.");
     }
   }
 
@@ -285,8 +285,8 @@ public class LabResultNormalizer {
     return value == null || value.isBlank() ? null : value.trim();
   }
 
-  private static ApiException invalid(String message) {
-    return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_lab_result", message);
+  private static InvalidLabResultException invalid(String message) {
+    return new InvalidLabResultException(message);
   }
 
   public record ParsedValue(String comparator, BigDecimal value) {

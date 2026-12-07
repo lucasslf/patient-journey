@@ -1,13 +1,13 @@
-# Fila de extração + DLQ + worker Lambda (shell).
+# Fila de extração + DLQ + worker Lambda.
 # Fluxo (plano técnico §5): upload -> API envia document_id na fila ->
-# Lambda classifica/extrai -> grava documents/lab_results. Retentativas com
-# backoff; após 3 tentativas a mensagem vai para a DLQ (nada se perde).
-# Idempotência por document_id (Fase 1).
+# Lambda classifica/extrai (Bedrock Converse, uma chamada estruturada) ->
+# grava documents/lab_results. Idempotência por document_id + lease de claim.
 #
-# A função Lambda só é criada com enable_worker = true, porque o runtime do
-# handler ainda será decidido (Fase 4).
-# A fila e a DLQ já existem desde a Fase 0: a API pode enfileirar e a
-# operação pode inspecionar a DLQ mesmo antes do worker existir.
+# Worker: Java 21, handler puro (apps/worker), decisão de 2026-12-07.
+# A função só é criada com enable_worker = true (staging nesta fatia;
+# produção desligado). A fila e a DLQ existem desde a Fase 0.
+
+data "aws_caller_identity" "current" {}
 
 resource "aws_sqs_queue" "dlq" {
   name                      = "${var.project}-${var.environment}-extraction-dlq"
@@ -17,20 +17,23 @@ resource "aws_sqs_queue" "dlq" {
 }
 
 resource "aws_sqs_queue" "extraction" {
-  name                       = "${var.project}-${var.environment}-extraction"
-  visibility_timeout_seconds = 180
+  name = "${var.project}-${var.environment}-extraction"
+  # 6x o timeout da Lambda (150s), conforme a orientação da AWS para event
+  # source SQS: sem isso, uma extração lenta é reentregue no meio do voo e
+  # paga uma segunda chamada ao modelo.
+  visibility_timeout_seconds = 900
   message_retention_seconds  = 345600 # 4 dias
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq.arn
-    maxReceiveCount     = 3
+    maxReceiveCount     = 5
   })
 
   tags = { Name = "${var.project}-${var.environment}-extraction" }
 }
 
 # -----------------------------------------------------------------------------
-# Worker Lambda (shell — ativado quando o handler existir)
+# Worker Lambda
 # -----------------------------------------------------------------------------
 resource "aws_iam_role" "worker" {
   count = var.enable_worker ? 1 : 0
@@ -52,6 +55,10 @@ resource "aws_iam_role_policy_attachment" "worker_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+locals {
+  bedrock_profile_arn = "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.bedrock_model_id}"
+}
+
 resource "aws_iam_role_policy" "worker_access" {
   count = var.enable_worker ? 1 : 0
   name  = "worker-access"
@@ -62,7 +69,7 @@ resource "aws_iam_role_policy" "worker_access" {
     Statement = [
       {
         Sid      = "S3LerDocumentos"
-        Action   = ["s3:GetObject"]
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
         Effect   = "Allow"
         Resource = ["${var.documents_bucket_arn}/*"]
       },
@@ -73,10 +80,55 @@ resource "aws_iam_role_policy" "worker_access" {
         Resource = [var.db_secret_arn]
       },
       {
+        # O event source SQS consome a fila com a role da função.
+        Sid      = "SQSConsumirFilaExtracao"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+        Effect   = "Allow"
+        Resource = [aws_sqs_queue.extraction.arn]
+      },
+      {
+        # Só o inference profile configurado. Para profile global, o IAM
+        # exige o profile, o foundation model na região de origem e o ARN
+        # sem região (que representa as demais regiões de destino), sempre
+        # através do profile.
+        Sid      = "BedrockInvocarProfile"
+        Action   = ["bedrock:InvokeModel"]
+        Effect   = "Allow"
+        Resource = [local.bedrock_profile_arn]
+      },
+      {
+        Sid    = "BedrockInvocarModeloOrigem"
+        Action = ["bedrock:InvokeModel"]
+        Effect = "Allow"
+        Resource = [
+          "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.bedrock_foundation_model_id}",
+        ]
+        Condition = {
+          StringEquals = {
+            "bedrock:InferenceProfileArn" = local.bedrock_profile_arn
+            "aws:RequestedRegion"         = var.aws_region
+          }
+        }
+      },
+      {
+        Sid    = "BedrockInvocarModeloGlobal"
+        Action = ["bedrock:InvokeModel"]
+        Effect = "Allow"
+        Resource = [
+          "arn:aws:bedrock:::foundation-model/${var.bedrock_foundation_model_id}",
+        ]
+        Condition = {
+          StringEquals = {
+            "bedrock:InferenceProfileArn" = local.bedrock_profile_arn
+            "aws:RequestedRegion"         = "unspecified"
+          }
+        }
+      },
+      {
         Sid      = "Logs"
         Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Effect   = "Allow"
-        Resource = ["arn:aws:logs:${var.aws_region}:*:*"]
+        Resource = ["arn:aws:logs:${var.aws_region}:*:log-group:/aws/lambda/${var.project}-${var.environment}-extraction-worker:*"]
       }
     ]
   })
@@ -90,8 +142,12 @@ resource "aws_lambda_function" "worker" {
   handler       = var.worker_handler
   runtime       = var.worker_runtime
   filename      = var.worker_zip_path
-  timeout       = 120
-  memory_size   = 512
+  # try(): com o worker desligado (produção) o zip pode não existir no runner.
+  source_code_hash = try(filebase64sha256(var.worker_zip_path), null)
+  # Uma chamada Converse (a primeira compilação da gramática estruturada pode
+  # levar ~90s) + leitura do original + escrita. Visibility da fila = 6x isto.
+  timeout     = 150
+  memory_size = 1024
 
   vpc_config {
     subnet_ids         = var.private_subnet_ids
@@ -101,10 +157,13 @@ resource "aws_lambda_function" "worker" {
   environment {
     variables = {
       DB_HOST             = var.db_host
+      DB_PORT             = "5432"
       DB_NAME             = var.db_name
       DB_SECRET_ARN       = var.db_secret_arn
       AWS_REGION          = var.aws_region
       S3_DOCUMENTS_BUCKET = var.documents_bucket_name
+      BEDROCK_MODEL_ID    = var.bedrock_model_id
+      MAX_RECEIVE_COUNT   = "5"
     }
   }
 

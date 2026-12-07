@@ -18,7 +18,8 @@ apps/
   api/           API REST — Java 21 + Spring Boot 4.1.3, Maven, Flyway (ECS Fargate)
   web-doctor/    Web do médico — Next.js + TypeScript, SSR (basePath /medico)
   web-patient/   App do paciente — PWA, Next.js + TypeScript, export estático
-  worker/        Worker de extração — Lambda (shell; acompanha a linguagem)
+  worker/        Worker de extração — Lambda Java 21 + Bedrock (ver apps/worker/README.md)
+  document-core/ Lógica compartilhada API/worker (normalização laboratorial)
 infra/
   terraform/     VPC, ECS, RDS PostgreSQL, S3, SQS + Lambda, CloudFront, alarmes
 db/

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!--
+    Aggregator + parent for the plain-Java modules (document-core, worker).
+    The API keeps spring-boot-starter-parent as its parent; it is listed here
+    only so one reactor build (`mvn verify` in apps/) builds document-core
+    before the API and the worker that depend on it.
+  -->
+  <groupId>br.com.oncotimeline</groupId>
+  <artifactId>oncotimeline-apps</artifactId>
+  <version>0.1.0</version>
+  <packaging>pom</packaging>
+  <name>OncoTimeline apps</name>
+
+  <modules>
+    <module>document-core</module>
+    <module>api</module>
+    <module>worker</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Same Jackson 2 pin as the API (see apps/api/pom.xml). -->
+    <jackson.version>2.18.3</jackson.version>
+    <!-- Recent AWS SDK v2: Converse structured outputs (outputConfig)
+         landed in the SDK in Feb 2026, long after the API's 2.29.52 pin. -->
+    <aws-sdk.version>2.59.13</aws-sdk.version>
+    <junit.version>5.11.4</junit.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws-sdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.2</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

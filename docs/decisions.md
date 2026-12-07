@@ -30,12 +30,12 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 
 | Item | Estado | Próximo passo |
 |---|---|---|
-| Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; `deploy-api` ligado no CI. Runtime do worker (Lambda) ainda aberto — acompanha a linguagem quando a Fase 4 chegar. |
+| Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; worker Lambda também Java 21 (handler puro, sem Spring), decisão de 2026-12-07. |
 | Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
 | Engine do PDF | Fase 5 | Chromium headless vs gerador programático. |
 | Push de alertas | Provisório (2026-12-07) | **Só selo no painel, sem push por enquanto.** Os médicos ainda não responderam; o usuário mandou seguir com o padrão mais fácil e corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
 | Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |
-| Runtime do worker / provedor de LLM | Aberto | Não decidir nesta fatia. A API só enfileira `document_id` na SQS; o worker Lambda continua desligado (`enable_worker = false`) até a fatia de extração. |
+| Runtime do worker / provedor de LLM | **Decidido (2026-12-07): Java 21 Lambda (handler puro) + Bedrock Converse, Claude Sonnet 5.5 no profile global, uma chamada estruturada** | Ver seção "Fase 1, fatia 2" abaixo. Ligado só em staging; produção desligado até aprovação. |
 | Busca por medicamento (US-17) | Fase 3 | Depende da resposta dos médicos + ponto de coleta do nome do medicamento. |
 | E-mail de alertas | A fornecer no primeiro deploy | `alert_email` no tfvars (ver `docs/deploy.md`). |
 | Conta AWS + credenciais de deploy | A fornecer | Role OIDC + secrets do GitHub (ver `docs/deploy.md`). |
@@ -62,4 +62,41 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   **Segmentados → neutrófilos**, vírgula decimal brasileira e unidades
   canônicas para os alertas futuros.
 - Runtime do worker e provedor de LLM continuam abertos; nenhuma extração
-  falsa foi implementada nesta fatia.
+  falsa foi implementada nesta fatia. (Decididos na fatia 2, abaixo.)
+
+## Fase 1, fatia 2 — worker de extração (2026-12-07)
+
+- **Runtime/provedor (decisão do usuário):** Java 21 Lambda com handler puro
+  (sem Spring) + Amazon Bedrock Converse, Claude Sonnet 5.5 via inference
+  profile global (`global.anthropic.claude-sonnet-5-5`), **uma** chamada
+  estruturada que classifica e extrai. Sem vendor novo nem chave de API
+  (auth pela role IAM). Detalhes em `apps/worker/README.md`.
+- **Residência:** de `sa-east-1` o modelo só existe no profile global — a
+  inferência pode sair do Brasil; dados em repouso ficam em `sa-east-1`.
+  `data_retention_mode = none` é fixado para a conta na região pelo deploy
+  de staging (com verificação; sem recurso Terraform no provider atual) e
+  cobre o caminho Converse. Consentimento e revisão jurídica pré-piloto
+  ainda precisam cobrir o processamento por IA de terceiro.
+- **Staging apenas:** `enable_worker = true` só em staging; produção fica
+  desligado até aprovação explícita. Pré-requisitos da conta: role de
+  deploy com `bedrock:Put/GetAccountDataRetention` e acesso ao modelo
+  Anthropic liberado.
+- **Nós resolvidos nesta fatia:**
+  - SQS: visibility 900s (6× o timeout de 150s da Lambda),
+    `maxReceiveCount` 3 → 5; na última tentativa o documento vira `FAILED`
+    e a mensagem vai para a DLQ.
+  - HEIC/HEIF saem da allowlist de upload (o modelo não lê HEIC); o PWA só
+    oferece PDF/JPG/PNG/WebP, o que faz o iOS oferecer conversão para JPEG.
+  - Cap de 25 MiB vs. limites do Converse (documento 4,5 MB/bloco, até 5
+    blocos; imagem 3,75 MB/8000px; PDF até 100 páginas): o worker divide o
+    PDF por páginas na mesma chamada e recomprime fotos; o que não cabe
+    falha com mensagem clara, sem ir para a DLQ.
+  - Normalização compartilhada: `LabResultNormalizer`, categorias e status
+    foram para o módulo `apps/document-core`, usado pela API e pelo worker
+    (build Maven virou reactor em `apps/`; contexto Docker da API idem).
+  - Prompt injection: instruções só no system prompt, bloco com nome
+    neutro (nunca o filename), schema restrito às 5 categorias, objetivo e
+    doctor-only separados estruturalmente e revalidados na escrita.
+  - Idempotência: lease de claim no documento (migração V4);
+    `EXTRACTED`/`CONFIRMED` nunca reprocessam; `FAILED` é o caminho de
+    reprocesso manual (redrive da DLQ).

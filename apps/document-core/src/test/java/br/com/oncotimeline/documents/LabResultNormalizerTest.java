@@ -3,7 +3,6 @@ package br.com.oncotimeline.documents;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.oncotimeline.common.ApiException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -42,7 +41,7 @@ class LabResultNormalizerTest {
 
   @Test
   void preservesComparatorAndConvertsReferenceRange() {
-    var result = normalizer.normalize(new DocumentDtos.LabResultInput(
+    var result = normalizer.normalize(new LabResultInput(
         null, "Hemoglobina", "<68", null, "g/L", "120", "155", "120 a 155 g/L", null),
         LocalDate.now());
 
@@ -55,14 +54,12 @@ class LabResultNormalizerTest {
 
   @Test
   void rejectsInvalidNumericValue() {
-    ApiException error = assertThrows(ApiException.class,
+    assertThrows(InvalidLabResultException.class,
         () -> normalizer.normalize(input("Hemoglobina", "abc", "g/dL"), LocalDate.now()));
-
-    assertEquals("invalid_lab_result", error.getCodigo());
   }
 
-  private DocumentDtos.LabResultInput input(String name, String value, String unit) {
-    return new DocumentDtos.LabResultInput(
+  private LabResultInput input(String name, String value, String unit) {
+    return new LabResultInput(
         null, name, value, null, unit, null, null, null, null);
   }
 }

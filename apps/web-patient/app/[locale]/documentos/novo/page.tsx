@@ -18,7 +18,7 @@ export default async function NovoDocumentoPage({
       <p>
         <label htmlFor="arquivo">{t("botao")}</label>
         <br />
-        <input id="arquivo" name="arquivo" type="file" accept=".pdf,image/*" disabled />
+        <input id="arquivo" name="arquivo" type="file" accept=".pdf,image/jpeg,image/png,image/webp" disabled />
       </p>
       <p>
         <label htmlFor="categoria">{t("categoria")}</label>
