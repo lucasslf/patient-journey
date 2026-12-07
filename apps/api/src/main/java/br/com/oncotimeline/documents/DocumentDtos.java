@@ -79,6 +79,13 @@ public final class DocumentDtos {
       @Size(max = 200, message = "O texto de referência é muito longo.")
       String referenceText,
       LocalDate resultDate) {
+
+    /** The shared (document-core) shape the normalizer consumes. */
+    public br.com.oncotimeline.documents.LabResultInput toCore() {
+      return new br.com.oncotimeline.documents.LabResultInput(
+          parameterCode, parameterName, value, valueText, unit,
+          referenceLow, referenceHigh, referenceText, resultDate);
+    }
   }
 
   public record UploadCreated(

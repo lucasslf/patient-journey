@@ -45,12 +45,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: build da imagem da API
-        working-directory: apps/api
+        # Contexto apps/: a API depende do módulo compartilhado document-core.
+        working-directory: apps
         run: |
           # O Maven Central às vezes devolve 429 (rate limit) no download
           # do parent POM — tenta até 3 vezes antes de falhar.
           for tentativa in 1 2 3; do
-            if docker build -t oncotimeline-api:ci .; then
+            if docker build -f api/Dockerfile -t oncotimeline-api:ci .; then
               exit 0
             fi
             echo "build falhou (tentativa $tentativa/3); aguardando 30s..."
@@ -115,7 +116,8 @@ jobs:
           --health-retries 10
     defaults:
       run:
-        working-directory: apps/api
+        # Reactor em apps/: document-core + api + worker num build só.
+        working-directory: apps
     env:
       # Segredo de teste (nunca um segredo real). O @DataJpaTest usa os
       # defaults TEST_DB_* (localhost:5432/oncotimeline_test, postgres).
@@ -130,14 +132,21 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - name: testes unitários + @DataJpaTest + build
-        run: mvn -B -ntp verify
+      - name: testes unitários + @DataJpaTest + build (core + api + worker)
+        # install (não só verify) para o document-core ficar no repo local
+        # e o passo do Flyway resolver a dependência da API.
+        run: mvn -B -ntp install
+      - name: worker.zip contém o handler
+        run: |
+          test -f worker/dist/worker.zip
+          unzip -l worker/dist/worker.zip | grep -q ExtractionHandler.class
+          ls -lh worker/dist/worker.zip
       - name: flyway migrate + validate (migrações no banco do teste)
         run: |
-          mvn -B -ntp flyway:migrate \
+          mvn -B -ntp -pl api flyway:migrate \
             -Dflyway.url=jdbc:postgresql://localhost:5432/oncotimeline_test \
             -Dflyway.user=postgres -Dflyway.password=postgres
-          mvn -B -ntp flyway:validate \
+          mvn -B -ntp -pl api flyway:validate \
             -Dflyway.url=jdbc:postgresql://localhost:5432/oncotimeline_test \
             -Dflyway.user=postgres -Dflyway.password=postgres
       - name: smoke test — sobe o jar e chama /health
@@ -154,7 +163,7 @@ jobs:
           DB_PASSWORD: postgres
           PORT: "8080"
         run: |
-          JAR="$(ls target/*.jar | head -n 1)"
+          JAR="$(ls api/target/*.jar | head -n 1)"
           echo "jar: $JAR"
           nohup java -jar "$JAR" > /tmp/api-smoke.log 2>&1 &
           echo $! > /tmp/api-smoke.pid
@@ -176,7 +185,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
-          path: apps/api/target/surefire-reports
+          path: |
+            apps/api/target/surefire-reports
+            apps/document-core/target/surefire-reports
+            apps/worker/target/surefire-reports
 
   database:
     name: database (migrações)

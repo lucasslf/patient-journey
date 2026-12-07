@@ -44,4 +44,9 @@ module "patient_journey" {
 
   # Staging pode rodar com proteção de exclusão desligada.
   db_deletion_protection = false
+
+  # Worker de extração ligado só em staging nesta fatia (produção continua
+  # desligado). O zip é gerado pelo CI (mvn package em apps/) antes do apply.
+  enable_worker   = true
+  worker_zip_path = abspath("${path.module}/../../../../apps/worker/dist/worker.zip")
 }

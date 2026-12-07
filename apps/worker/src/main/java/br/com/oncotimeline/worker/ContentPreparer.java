@@ -1,0 +1,341 @@
+package br.com.oncotimeline.worker;
+
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+
+/**
+ * Turns the stored original into content blocks the Converse API accepts.
+ *
+ * <p>The upload cap is 25 MiB, but Converse limits each document block to
+ * 4.5 MB (up to five per message), each image to 3.75 MB and 8000 px per
+ * side, and Claude reads at most 100 PDF pages. So: PDFs are split by page
+ * range into at most five chunks sent in the same single model call; JPEG/PNG
+ * photos are downscaled/recompressed to fit; WebP is sent as-is when it fits
+ * (the JDK cannot re-encode it); HEIC/HEIF and anything else fail terminally
+ * with a clear message instead of dying in the DLQ. File type is verified
+ * against magic bytes, not just the declared content type.
+ */
+public class ContentPreparer {
+
+  static final int MAX_DOCUMENT_BLOCK_BYTES = 4_400_000;
+  static final int MAX_IMAGE_BYTES = 3_600_000;
+  static final int MAX_IMAGE_DIMENSION = 8_000;
+  static final int MAX_PDF_PAGES = 100;
+  static final int MAX_DOCUMENT_BLOCKS = 5;
+
+  /** One block for the model call. {@code name} is always neutral. */
+  public record PreparedContent(Kind kind, String format, byte[] bytes, String name) {
+    public enum Kind { DOCUMENT, IMAGE }
+  }
+
+  public List<PreparedContent> prepare(WorkerDocument document, byte[] bytes) {
+    if (bytes.length != document.sizeBytes()) {
+      throw new ExtractionFailure("stored_object_mismatch",
+          "O arquivo armazenado não corresponde ao upload informado.");
+    }
+    return switch (document.contentType()) {
+      case "application/pdf" -> preparePdf(bytes);
+      case "image/jpeg" -> prepareImage(bytes, "jpeg");
+      case "image/png" -> prepareImage(bytes, "png");
+      case "image/webp" -> prepareWebp(bytes);
+      default -> throw new ExtractionFailure("unsupported_file_type",
+          "Este tipo de arquivo não pode ser processado. "
+              + "Envie um arquivo PDF ou uma imagem JPG, PNG ou WebP.");
+    };
+  }
+
+  // -- PDF -------------------------------------------------------------------
+
+  private List<PreparedContent> preparePdf(byte[] bytes) {
+    if (!startsWith(bytes, "%PDF-")) {
+      throw corrupt();
+    }
+    try (PDDocument pdf = Loader.loadPDF(bytes)) {
+      if (pdf.isEncrypted()) {
+        throw new ExtractionFailure("pdf_password_protected",
+            "Este PDF está protegido por senha. Envie uma cópia sem senha.");
+      }
+      int pages = pdf.getNumberOfPages();
+      if (pages == 0) {
+        throw corrupt();
+      }
+      if (pages > MAX_PDF_PAGES) {
+        throw new ExtractionFailure("pdf_too_many_pages",
+            "Este PDF tem páginas demais para processar de uma vez (máximo "
+                + MAX_PDF_PAGES + "). Envie somente as páginas do exame.");
+      }
+      if (bytes.length <= MAX_DOCUMENT_BLOCK_BYTES) {
+        return List.of(new PreparedContent(
+            PreparedContent.Kind.DOCUMENT, "pdf", bytes, "document"));
+      }
+      List<byte[]> chunks = splitPdf(pdf, pages);
+      List<PreparedContent> parts = new ArrayList<>();
+      for (int i = 0; i < chunks.size(); i++) {
+        parts.add(new PreparedContent(PreparedContent.Kind.DOCUMENT, "pdf",
+            chunks.get(i), "document-part-" + (i + 1)));
+      }
+      return parts;
+    } catch (InvalidPasswordException e) {
+      throw new ExtractionFailure("pdf_password_protected",
+          "Este PDF está protegido por senha. Envie uma cópia sem senha.");
+    } catch (IOException e) {
+      throw corrupt();
+    }
+  }
+
+  /** Greedy page-range chunks, each within the document-block byte limit. */
+  private List<byte[]> splitPdf(PDDocument pdf, int pages) throws IOException {
+    List<byte[]> chunks = new ArrayList<>();
+    int start = 0;
+    while (start < pages) {
+      int end = largestChunkEnd(pdf, start, pages);
+      if (end == start) {
+        throw new ExtractionFailure("pdf_page_too_large",
+            "Uma página deste PDF é grande demais para processar. "
+                + "Envie o exame em um arquivo menor ou como imagem.");
+      }
+      chunks.add(renderChunk(pdf, start, end));
+      if (chunks.size() > MAX_DOCUMENT_BLOCKS) {
+        throw new ExtractionFailure("pdf_too_large",
+            "Este PDF é grande demais para processar de uma vez. "
+                + "Envie somente as páginas do exame.");
+      }
+      start = end;
+    }
+    return chunks;
+  }
+
+  /** Largest end (exclusive) such that pages [start, end) fit; start if none. */
+  private int largestChunkEnd(PDDocument pdf, int start, int pages) throws IOException {
+    int low = start + 1;
+    int high = pages;
+    int best = start;
+    while (low <= high) {
+      int mid = (low + high) / 2;
+      if (renderChunk(pdf, start, mid).length <= MAX_DOCUMENT_BLOCK_BYTES) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return best;
+  }
+
+  private byte[] renderChunk(PDDocument pdf, int start, int end) throws IOException {
+    try (PDDocument chunk = new PDDocument();
+         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      for (int i = start; i < end; i++) {
+        chunk.importPage(pdf.getPage(i));
+      }
+      chunk.save(out);
+      return out.toByteArray();
+    }
+  }
+
+  // -- Images ------------------------------------------------------------------
+
+  private List<PreparedContent> prepareWebp(byte[] bytes) {
+    if (bytes.length < 12 || !startsWith(bytes, "RIFF")
+        || !"WEBP".equals(new String(bytes, 8, 4, java.nio.charset.StandardCharsets.US_ASCII))) {
+      throw corrupt();
+    }
+    if (bytes.length > MAX_IMAGE_BYTES) {
+      throw new ExtractionFailure("image_too_large",
+          "Esta imagem é grande demais para processar. Envie uma foto menor, em JPG ou PNG.");
+    }
+    return List.of(new PreparedContent(
+        PreparedContent.Kind.IMAGE, "webp", bytes, "document"));
+  }
+
+  private List<PreparedContent> prepareImage(byte[] bytes, String format) {
+    boolean magicOk = "jpeg".equals(format)
+        ? bytes.length > 2 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8
+        : startsWith(bytes, "\u0089PNG");
+    if (!magicOk) {
+      throw corrupt();
+    }
+    int[] dimensions = imageDimensions(bytes);
+    if (bytes.length <= MAX_IMAGE_BYTES
+        && dimensions[0] <= MAX_IMAGE_DIMENSION
+        && dimensions[1] <= MAX_IMAGE_DIMENSION) {
+      return List.of(new PreparedContent(
+          PreparedContent.Kind.IMAGE, format, bytes, "document"));
+    }
+    byte[] jpeg = recompressToJpeg(bytes, dimensions);
+    return List.of(new PreparedContent(
+        PreparedContent.Kind.IMAGE, "jpeg", jpeg, "document"));
+  }
+
+  private int[] imageDimensions(byte[] bytes) {
+    try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+      if (!readers.hasNext()) {
+        throw corrupt();
+      }
+      ImageReader reader = readers.next();
+      try {
+        reader.setInput(in);
+        return new int[] {reader.getWidth(0), reader.getHeight(0)};
+      } finally {
+        reader.dispose();
+      }
+    } catch (IOException e) {
+      throw corrupt();
+    }
+  }
+
+  /**
+   * Decodes (subsampling very large photos so a 25 MiB upload cannot exhaust
+   * Lambda memory) and re-encodes as JPEG, stepping quality then size down
+   * until the image fits the Converse limit.
+   */
+  private byte[] recompressToJpeg(byte[] bytes, int[] dimensions) {
+    BufferedImage image = decode(bytes, dimensions);
+    int maxDimension = Math.min(MAX_IMAGE_DIMENSION, 6_000);
+    image = scaleToFit(image, maxDimension);
+    float[] qualities = {0.85f, 0.72f, 0.58f, 0.45f};
+    for (int attempt = 0; attempt < 8; attempt++) {
+      float quality = qualities[Math.min(attempt, qualities.length - 1)];
+      byte[] jpeg = encodeJpeg(image, quality);
+      if (jpeg.length <= MAX_IMAGE_BYTES) {
+        return jpeg;
+      }
+      if (attempt >= qualities.length - 1) {
+        int next = (int) (Math.max(image.getWidth(), image.getHeight()) * 0.75);
+        if (next < 800) {
+          break;
+        }
+        image = scaleToFit(image, next);
+      }
+    }
+    throw new ExtractionFailure("image_too_large",
+        "Esta imagem é grande demais para processar. Envie uma foto menor, em JPG ou PNG.");
+  }
+
+  private BufferedImage decode(byte[] bytes, int[] dimensions) {
+    try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+      if (!readers.hasNext()) {
+        throw corrupt();
+      }
+      ImageReader reader = readers.next();
+      try {
+        reader.setInput(in);
+        var param = reader.getDefaultReadParam();
+        int longest = Math.max(dimensions[0], dimensions[1]);
+        if (longest > MAX_IMAGE_DIMENSION) {
+          int subsampling = (int) Math.ceil((double) longest / MAX_IMAGE_DIMENSION);
+          param.setSourceSubsampling(subsampling, subsampling, 0, 0);
+        }
+        BufferedImage image = reader.read(0, param);
+        if (image == null) {
+          throw corrupt();
+        }
+        return image;
+      } finally {
+        reader.dispose();
+      }
+    } catch (IOException e) {
+      throw corrupt();
+    }
+  }
+
+  private BufferedImage scaleToFit(BufferedImage image, int maxDimension) {
+    int width = image.getWidth();
+    int height = image.getHeight();
+    int longest = Math.max(width, height);
+    if (longest <= maxDimension) {
+      return toRgb(image);
+    }
+    double scale = (double) maxDimension / longest;
+    int newWidth = Math.max(1, (int) Math.round(width * scale));
+    int newHeight = Math.max(1, (int) Math.round(height * scale));
+    BufferedImage scaled = new BufferedImage(newWidth, newHeight, BufferedImage.TYPE_INT_RGB);
+    Graphics2D graphics = scaled.createGraphics();
+    try {
+      graphics.setColor(Color.WHITE);
+      graphics.fillRect(0, 0, newWidth, newHeight);
+      graphics.setRenderingHint(
+          RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      graphics.drawImage(image, 0, 0, newWidth, newHeight, null);
+    } finally {
+      graphics.dispose();
+    }
+    return scaled;
+  }
+
+  private BufferedImage toRgb(BufferedImage image) {
+    if (image.getType() == BufferedImage.TYPE_INT_RGB) {
+      return image;
+    }
+    BufferedImage rgb = new BufferedImage(
+        image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+    Graphics2D graphics = rgb.createGraphics();
+    try {
+      graphics.setColor(Color.WHITE);
+      graphics.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+      graphics.drawImage(image, 0, 0, null);
+    } finally {
+      graphics.dispose();
+    }
+    return rgb;
+  }
+
+  private byte[] encodeJpeg(BufferedImage image, float quality) {
+    Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+    if (!writers.hasNext()) {
+      throw corrupt();
+    }
+    ImageWriter writer = writers.next();
+    try (ByteArrayOutputStream out = new ByteArrayOutputStream();
+         MemoryCacheImageOutputStream imageOut = new MemoryCacheImageOutputStream(out)) {
+      writer.setOutput(imageOut);
+      ImageWriteParam param = writer.getDefaultWriteParam();
+      param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+      param.setCompressionQuality(quality);
+      writer.write(null, new IIOImage(image, null, null), param);
+      imageOut.flush();
+      return out.toByteArray();
+    } catch (IOException e) {
+      throw corrupt();
+    } finally {
+      writer.dispose();
+    }
+  }
+
+  private static boolean startsWith(byte[] bytes, String prefix) {
+    if (bytes.length < prefix.length()) {
+      return false;
+    }
+    for (int i = 0; i < prefix.length(); i++) {
+      if (bytes[i] != (byte) prefix.charAt(i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static ExtractionFailure corrupt() {
+    return new ExtractionFailure("corrupt_file",
+        "Não foi possível abrir este arquivo. Envie o documento novamente.");
+  }
+}

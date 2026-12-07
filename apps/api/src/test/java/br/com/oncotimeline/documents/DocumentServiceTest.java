@@ -125,8 +125,16 @@ class DocumentServiceTest {
             new DocumentDtos.CreateUploadRequest(
                 "hemograma.pdf", "application/pdf", 26_214_401, null, null, null)));
 
+    // HEIC/HEIF: the extraction model cannot read them, so they are
+    // rejected at upload instead of failing extraction later.
+    ApiException heic = assertThrows(ApiException.class, () ->
+        service.createUpload(patient.getUser().getId(),
+            new DocumentDtos.CreateUploadRequest(
+                "foto.heic", "image/heic", 1234, null, null, null)));
+
     assertEquals("unsupported_file_type", mismatch.getCodigo());
     assertEquals("invalid_file_size", oversize.getCodigo());
+    assertEquals("unsupported_file_type", heic.getCodigo());
     verify(documentStorage, never()).createUploadUrl(anyString(), anyString(), anyLong());
   }
 

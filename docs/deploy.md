@@ -16,8 +16,8 @@ primeiro deploy, e o passo a passo.
 | Ambiente `production` no GitHub | Gate de aprovação do deploy de produção | Settings > Environments > production > Required reviewers |
 
 **Não é preciso fornecer:** senha do banco (gerada pelo Terraform e
-guardada no Secrets Manager), segredo JWT (idem), chaves de API de LLM
-(só na Fase 1, no Secrets Manager).
+guardada no Secrets Manager), segredo JWT (idem), chave de API de LLM (o
+worker usa Amazon Bedrock com a role IAM da Lambda — sem chave).
 
 ## 2. Bootstrap — uma vez (conta AWS)
 
@@ -49,6 +49,11 @@ Criar na AWS uma role com:
   SQS/Lambda, CloudFront, CloudWatch, SNS, Secrets Manager, IAM
   `PassRole` para as roles do ECS/Lambda). Começar com uma política
   restrita ao projeto (recursos com prefixo `oncotimeline-*`).
+- Para o worker de extração (staging): `bedrock:PutAccountDataRetention` e
+  `bedrock:GetAccountDataRetention` na role de deploy (o pipeline fixa
+  `data_retention_mode = none` para a conta em `sa-east-1` e falha sem
+  confirmar), e acesso ao modelo Anthropic liberado na conta/região
+  (console do Bedrock → Model access / Marketplace, se exigido).
 - Anotar o ARN e colocar no secret `AWS_DEPLOY_ROLE_ARN`.
 
 ## 4. Primeiro deploy (staging)
@@ -81,8 +86,10 @@ os revisores — sem isso, o job fica parado aguardando aprovação).
   O deploy publica a imagem no ECR e informa `api_image` ao Terraform
   (jobs `deploy-api-*` no CI). Sem a imagem, o serviço da API não existe
   e o ALB responde 503 em `/api/*`.
-- **Worker Lambda:** `enable_worker = true` quando o handler existir
-  (ver `apps/worker/README.md`).
+- **Worker Lambda:** implementado (Java 21 + Bedrock, ver
+  `apps/worker/README.md`), ligado só em staging. Produção continua com
+  `enable_worker = false` até aprovação explícita — ligar exige revisar a
+  residência da inferência (profile global) e o consentimento.
 - **Ícones PNG do PWA** (192/512) e **cache offline** (Fase 1).
 
 ## 7. Custos

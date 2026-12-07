@@ -16,7 +16,7 @@ infra/terraform/
 │   ├── rds/         # PostgreSQL 16 single-AZ, criptografado, senha no Secrets Manager
 │   ├── s3/          # buckets documents, reports e pwa (versionados, SSE)
 │   ├── ecs/         # cluster Fargate, ALB, ECR, IAM, segredo JWT
-│   ├── sqs-lambda/  # fila de extração + DLQ + worker Lambda (shell)
+│   ├── sqs-lambda/  # fila de extração + DLQ + worker Lambda (Java 21 + Bedrock)
 │   ├── cloudfront/  # distribuição: PWA (/) + médico (/medico/*) + API (/api/*)
 │   └── alarms/      # billing $60/mês (us-east-1) + ECS/RDS/ALB via SNS
 └── envs/
@@ -29,8 +29,8 @@ infra/terraform/
 VPC, RDS, S3, ALB, ECR, filas, CloudFront e alarmes. Os **serviços ECS** só
 são criados quando a imagem existe (`api_image` / `web_image`): a API
 (Java 21 + Spring Boot) e a web do médico são publicadas pelo CI. O **worker
-Lambda** só é criado com `enable_worker = true`, quando o handler existir
-(runtime a decidir na Fase 4).
+Lambda** só é criado com `enable_worker = true` (ligado em staging;
+produção desligado até aprovação).
 
 ## Comandos
 

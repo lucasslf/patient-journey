@@ -25,7 +25,7 @@ variable "security_group_id" {
 }
 
 variable "enable_worker" {
-  description = "Cria a função Lambda. False até o handler existir."
+  description = "Cria a função Lambda do worker de extração. Ligado só em staging nesta fatia; produção continua desligado até aprovação."
   type        = bool
   default     = false
 }
@@ -37,15 +37,27 @@ variable "worker_zip_path" {
 }
 
 variable "worker_runtime" {
-  description = "Runtime Lambda do handler (a decidir na Fase 4)."
+  description = "Runtime Lambda do handler (decisão 2026-12-07: Java 21, handler puro sem Spring)."
   type        = string
-  default     = ""
+  default     = "java21"
 }
 
 variable "worker_handler" {
-  description = "Handler Lambda (ex.: index.handler). Acompanha a linguagem."
+  description = "Handler Lambda (classe Java do worker)."
   type        = string
-  default     = ""
+  default     = "br.com.oncotimeline.worker.ExtractionHandler"
+}
+
+variable "bedrock_model_id" {
+  description = "Inference profile do Bedrock chamado pelo worker. De sa-east-1, o Claude Sonnet 5.5 só existe no profile global (a inferência pode sair do Brasil; ver docs/decisions.md)."
+  type        = string
+  default     = "global.anthropic.claude-sonnet-5-5"
+}
+
+variable "bedrock_foundation_model_id" {
+  description = "ID do foundation model por trás do inference profile (para o escopo IAM)."
+  type        = string
+  default     = "anthropic.claude-sonnet-5-5"
 }
 
 variable "documents_bucket_arn" {

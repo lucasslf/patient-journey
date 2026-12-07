@@ -44,4 +44,8 @@ module "patient_journey" {
 
   # Produção: trava contra exclusão acidental do banco.
   db_deletion_protection = true
+
+  # Worker de extração desligado em produção até aprovação explícita
+  # (staging valida primeiro). Não ligar sem revisar docs/decisions.md.
+  enable_worker = false
 }

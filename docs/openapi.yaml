@@ -492,7 +492,9 @@ paths:
       tags: [Documentos]
       summary: Cria upload pendente e devolve URL pré-assinada de PUT
       description: |
-        Valida extensão/tipo e tamanho (máximo 25 MB), cria o documento em
+        Valida extensão/tipo (PDF, JPG, PNG ou WebP — HEIC/HEIF não são
+        aceitos porque o modelo de extração não os lê) e tamanho (máximo
+        25 MB), cria o documento em
         `pending_upload` e devolve URL curta do S3 vinculada a Content-Type e
         Content-Length. Audita `document.upload_created`.
       operationId: createDocumentUpload

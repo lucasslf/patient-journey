@@ -47,9 +47,11 @@ public class DocumentService {
       "jpg", "image/jpeg",
       "jpeg", "image/jpeg",
       "png", "image/png",
-      "webp", "image/webp",
-      "heic", "image/heic",
-      "heif", "image/heif");
+      "webp", "image/webp");
+  // HEIC/HEIF are deliberately not accepted: the extraction model's image
+  // input does not take them, so accepting them would strand iPhone photos
+  // in a failed extraction. The patient PWA restricts its file picker to
+  // the types above, which makes iOS offer a JPEG conversion instead.
   private static final Set<String> DOCTOR_ONLY_KEYS = Set.of(
       "conclusion", "conclusao", "interpretation", "interpretacao", "insight",
       "doctorcomment", "comentariomedico", "alert", "alerta", "report", "relatorio");
@@ -246,8 +248,7 @@ public class DocumentService {
 
     List<LabResultNormalizer.NormalizedLabResult> normalizedLabs = request.labResults() == null
         ? null
-        : labResultNormalizer.normalizeAll(
-            request.labResults(),
+        : normalizeLabs(request.labResults(),
             request.documentDate() != null ? request.documentDate() : document.getDocumentDate());
     boolean clinicalDataChanged = objectiveDataChanged(document, request.objectiveData())
         || labResultsChanged(document, normalizedLabs);
@@ -314,8 +315,7 @@ public class DocumentService {
 
     List<LabResultNormalizer.NormalizedLabResult> normalizedLabs = request.labResults() == null
         ? null
-        : labResultNormalizer.normalizeAll(
-            request.labResults(),
+        : normalizeLabs(request.labResults(),
             request.documentDate() != null ? request.documentDate() : document.getDocumentDate());
     List<String> changed = applyMetadata(
         document, request.title(), request.category(), request.documentDate());
@@ -439,6 +439,17 @@ public class DocumentService {
       changed.add("documentDate");
     }
     return changed;
+  }
+
+  private List<LabResultNormalizer.NormalizedLabResult> normalizeLabs(
+      List<DocumentDtos.LabResultInput> inputs, LocalDate documentDate) {
+    try {
+      return labResultNormalizer.normalizeAll(
+          inputs.stream().map(DocumentDtos.LabResultInput::toCore).toList(), documentDate);
+    } catch (InvalidLabResultException e) {
+      throw new ApiException(
+          HttpStatus.UNPROCESSABLE_ENTITY, "invalid_lab_result", e.getMessage());
+    }
   }
 
   private void replaceLabResults(
@@ -607,7 +618,7 @@ public class DocumentService {
     String expectedContentType = CONTENT_TYPE_BY_EXTENSION.get(extension);
     if (expectedContentType == null || !expectedContentType.equals(contentType)) {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "unsupported_file_type",
-          "Envie um arquivo PDF ou uma imagem JPG, PNG, WebP, HEIC ou HEIF.");
+          "Envie um arquivo PDF ou uma imagem JPG, PNG ou WebP.");
     }
     return extension;
   }

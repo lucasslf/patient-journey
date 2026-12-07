@@ -69,15 +69,21 @@ variable "web_image" {
 }
 
 variable "enable_worker" {
-  description = "Cria a função Lambda do worker de extração. False até o handler existir (runtime do worker a decidir na Fase 4)."
+  description = "Cria a função Lambda do worker de extração (Java 21 + Bedrock). Staging liga; produção fica desligado até aprovação explícita."
   type        = bool
   default     = false
 }
 
 variable "worker_zip_path" {
-  description = "Caminho do .zip do handler Lambda (apps/worker/dist/worker.zip). Obrigatório quando enable_worker = true."
+  description = "Caminho do .zip do handler Lambda (apps/worker/dist/worker.zip, gerado por mvn package em apps/). Obrigatório quando enable_worker = true."
   type        = string
   default     = ""
+}
+
+variable "bedrock_model_id" {
+  description = "Inference profile do Bedrock chamado pelo worker (global: a inferência pode sair do Brasil; dados em repouso ficam em sa-east-1)."
+  type        = string
+  default     = "global.anthropic.claude-sonnet-5-5"
 }
 
 variable "billing_alarm_threshold_usd" {
