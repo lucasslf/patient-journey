@@ -391,7 +391,10 @@ public class DocumentService {
         Sort.Order.desc("documentDate").nullsLast(),
         Sort.Order.desc("createdAt"));
     Page<Document> result = documentRepository.searchByPatientId(
-        patientId, escapeLike(query), category, status, fromDate, toDate,
+        patientId, escapeLike(query),
+        category == null ? null : category.name(),
+        status == null ? null : status.name(),
+        fromDate, toDate,
         PageRequest.of(page, size, sort));
     return new DocumentDtos.DocumentList(
         result.getContent().stream().map(DocumentDtos.DocumentSummary::of).toList(),

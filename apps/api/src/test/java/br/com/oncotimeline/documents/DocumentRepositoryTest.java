@@ -60,7 +60,7 @@ class DocumentRepositoryTest {
     labResultRepository.saveAndFlush(result);
 
     var page = documentRepository.searchByPatientId(
-        patient.getId(), "hemograma", DocumentCategory.LABORATORY, null,
+        patient.getId(), "hemograma", DocumentCategory.LABORATORY.name(), null,
         LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30), PageRequest.of(0, 10));
 
     assertEquals(1, page.getTotalElements());
@@ -95,15 +95,19 @@ class DocumentRepositoryTest {
   }
 
   @Test
-  void migrationRejectsOversizedDocumentAndMismatchedLabPatient() {
+  void migrationRejectsOversizedDocument() {
     Patient patient = createPatient("dra.constraints@teste.br", "patient.constraints@teste.br");
-    Patient otherPatient = createPatient("dra.other@teste.br", "patient.other@teste.br");
     Document oversized = newDocument(patient, "Too large");
     oversized.setSizeBytes(26_214_401);
 
     assertThrows(DataIntegrityViolationException.class,
         () -> documentRepository.saveAndFlush(oversized));
+  }
 
+  @Test
+  void migrationRejectsMismatchedLabPatient() {
+    Patient patient = createPatient("dra.mismatch@teste.br", "patient.mismatch@teste.br");
+    Patient otherPatient = createPatient("dra.other@teste.br", "patient.other@teste.br");
     Document document = createDocument(patient, "Hemograma");
     LabResult mismatched = new LabResult();
     mismatched.setDocument(document);

@@ -16,8 +16,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
   @Query("""
       select d from Document d
       where d.patient.id = :patientId
-        and (:category is null or d.category = :category)
-        and (:status is null or d.status = :status)
+        and (:category is null or cast(d.category as string) = :category)
+        and (:status is null or cast(d.status as string) = :status)
         and (:fromDate is null or d.documentDate >= :fromDate)
         and (:toDate is null or d.documentDate <= :toDate)
         and (:query is null
@@ -27,8 +27,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
   Page<Document> searchByPatientId(
       @Param("patientId") UUID patientId,
       @Param("query") String query,
-      @Param("category") DocumentCategory category,
-      @Param("status") DocumentStatus status,
+      @Param("category") String category,
+      @Param("status") String status,
       @Param("fromDate") LocalDate fromDate,
       @Param("toDate") LocalDate toDate,
       Pageable pageable);

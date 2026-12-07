@@ -163,10 +163,11 @@ public class LabResultNormalizer {
   }
 
   private BigDecimal convert(BigDecimal value, UnitConversion conversion) {
-    if (conversion.divisor() != null) {
-      return value.divide(conversion.divisor(), 6, RoundingMode.HALF_UP).stripTrailingZeros();
-    }
-    return value.multiply(conversion.multiplier()).stripTrailingZeros();
+    BigDecimal converted = conversion.divisor() != null
+        ? value.divide(conversion.divisor(), 6, RoundingMode.HALF_UP)
+        : value.multiply(conversion.multiplier());
+    BigDecimal stripped = converted.stripTrailingZeros();
+    return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
   }
 
   private String parameterCode(String suppliedCode, String parameterName) {
