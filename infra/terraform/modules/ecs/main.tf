@@ -356,6 +356,9 @@ resource "aws_ecs_service" "api" {
   task_definition = aws_ecs_task_definition.api[0].arn
   desired_count   = 1
   launch_type     = "FARGATE"
+  # Spring Boot on 0.25 vCPU took 110-151s to start in staging; without a
+  # grace period ELB health checks kill the task before it can answer.
+  health_check_grace_period_seconds = 300
 
   network_configuration {
     subnets          = var.private_subnet_ids
