@@ -179,7 +179,7 @@ jobs:
           path: apps/api/target/surefire-reports
 
   database:
-    name: database (migrações V1 e V3)
+    name: database (migrações)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -198,7 +198,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/oncotimeline_test
     steps:
       - uses: actions/checkout@v4
-      - name: testes comportamentais das migrações 0001 e 0003
+      - name: testes comportamentais das migrações
         run: |
           bash db/tests/test-0001.sh
           bash db/tests/test-0003.sh
