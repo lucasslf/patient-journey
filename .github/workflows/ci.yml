@@ -132,7 +132,7 @@ jobs:
           cache: maven
       - name: testes unitários + @DataJpaTest + build
         run: mvn -B -ntp verify
-      - name: flyway migrate + validate (migração V1 no banco do teste)
+      - name: flyway migrate + validate (migrações no banco do teste)
         run: |
           mvn -B -ntp flyway:migrate \
             -Dflyway.url=jdbc:postgresql://localhost:5432/oncotimeline_test \
@@ -179,7 +179,7 @@ jobs:
           path: apps/api/target/surefire-reports
 
   database:
-    name: database (migração V1)
+    name: database (migrações V1 e V3)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -198,8 +198,10 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/oncotimeline_test
     steps:
       - uses: actions/checkout@v4
-      - name: testes comportamentais da migração 0001
-        run: bash db/tests/test-0001.sh
+      - name: testes comportamentais das migrações 0001 e 0003
+        run: |
+          bash db/tests/test-0001.sh
+          bash db/tests/test-0003.sh
 
   openapi:
     name: openapi

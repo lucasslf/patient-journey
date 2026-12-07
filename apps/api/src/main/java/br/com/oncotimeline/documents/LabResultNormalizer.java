@@ -1,0 +1,318 @@
+package br.com.oncotimeline.documents;
+
+import br.com.oncotimeline.common.ApiException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+/**
+ * Normalizes objective lab data before it is stored. Brazilian decimal commas
+ * and thousands separators are accepted; Segmentados maps to neutrophils.
+ */
+@Component
+public class LabResultNormalizer {
+
+  private static final Map<String, String> PARAMETER_ALIASES = Map.ofEntries(
+      Map.entry("segmentados", "neutrophils"),
+      Map.entry("neutrofilos", "neutrophils"),
+      Map.entry("neutrophils", "neutrophils"),
+      Map.entry("hemoglobina", "hemoglobin"),
+      Map.entry("hemoglobin", "hemoglobin"),
+      Map.entry("hb", "hemoglobin"),
+      Map.entry("plaquetas", "platelets"),
+      Map.entry("platelets", "platelets"),
+      Map.entry("leucocitos", "leukocytes"),
+      Map.entry("leukocytes", "leukocytes"),
+      Map.entry("hematocrito", "hematocrit"),
+      Map.entry("hematocrit", "hematocrit"),
+      Map.entry("hemacias", "red_blood_cells"),
+      Map.entry("eritrocitos", "red_blood_cells"),
+      Map.entry("linfocitos", "lymphocytes"),
+      Map.entry("monocitos", "monocytes"),
+      Map.entry("eosinofilos", "eosinophils"),
+      Map.entry("basofilos", "basophils"),
+      Map.entry("creatinina", "creatinine"),
+      Map.entry("ureia", "urea"),
+      Map.entry("glicose", "glucose"),
+      Map.entry("bilirrubina total", "bilirubin_total"),
+      Map.entry("bilirrubina direta", "bilirubin_direct"),
+      Map.entry("bilirrubina indireta", "bilirubin_indirect"),
+      Map.entry("tgo", "ast"),
+      Map.entry("ast", "ast"),
+      Map.entry("tgp", "alt"),
+      Map.entry("alt", "alt"),
+      Map.entry("fosfatase alcalina", "alkaline_phosphatase"),
+      Map.entry("albumina", "albumin"),
+      Map.entry("sodio", "sodium"),
+      Map.entry("potassio", "potassium"),
+      Map.entry("calcio", "calcium"),
+      Map.entry("proteina c reativa", "c_reactive_protein"),
+      Map.entry("pcr", "c_reactive_protein"));
+
+  private static final Set<String> CELL_COUNT_PARAMETERS = Set.of(
+      "neutrophils", "platelets", "leukocytes", "lymphocytes", "monocytes",
+      "eosinophils", "basophils");
+
+  public List<NormalizedLabResult> normalizeAll(
+      List<DocumentDtos.LabResultInput> inputs, LocalDate documentDate) {
+    if (inputs == null) {
+      return List.of();
+    }
+    List<NormalizedLabResult> normalized = inputs.stream()
+        .map(input -> normalize(input, documentDate))
+        .toList();
+    Set<String> seen = new HashSet<>();
+    for (NormalizedLabResult result : normalized) {
+      String key = result.parameterCode() + "|" + result.unit();
+      if (!seen.add(key)) {
+        throw invalid("Há resultados laboratoriais duplicados para o mesmo parâmetro.");
+      }
+    }
+    return normalized;
+  }
+
+  public NormalizedLabResult normalize(DocumentDtos.LabResultInput input, LocalDate documentDate) {
+    if (input == null || input.parameterName() == null || input.parameterName().isBlank()) {
+      throw invalid("Informe o nome do parâmetro laboratorial.");
+    }
+    String parameterName = input.parameterName().trim();
+    String parameterCode = parameterCode(input.parameterCode(), parameterName);
+    String originalUnit = blankToNull(input.unit());
+    boolean percent = "%".equals(originalUnit) || parameterName.contains("%");
+    if (percent && CELL_COUNT_PARAMETERS.contains(parameterCode)
+        && !parameterCode.endsWith("_percent")) {
+      parameterCode = parameterCode + "_percent";
+    }
+
+    ParsedValue parsed = null;
+    BigDecimal value = null;
+    String comparator = "=";
+    if (input.value() != null && !input.value().isBlank()) {
+      parsed = parseBrazilianNumber(input.value());
+      comparator = parsed.comparator();
+      value = parsed.value();
+    } else if (input.valueText() == null || input.valueText().isBlank()) {
+      throw invalid("Informe o valor do resultado laboratorial.");
+    }
+
+    UnitConversion conversion = unitConversion(parameterCode, originalUnit);
+    if (value != null) {
+      value = convert(value, conversion);
+    }
+    BigDecimal referenceLow = parseOptional(input.referenceLow(), conversion);
+    BigDecimal referenceHigh = parseOptional(input.referenceHigh(), conversion);
+    if (referenceLow != null && referenceHigh != null
+        && referenceLow.compareTo(referenceHigh) > 0) {
+      throw invalid("O intervalo de referência informado é inválido.");
+    }
+
+    return new NormalizedLabResult(
+        parameterCode,
+        parameterName,
+        value,
+        blankToNull(input.valueText()),
+        comparator,
+        conversion.unit(),
+        blankToNull(input.value()),
+        originalUnit,
+        referenceLow,
+        referenceHigh,
+        blankToNull(input.referenceText()),
+        input.resultDate() != null ? input.resultDate() : documentDate);
+  }
+
+  static ParsedValue parseBrazilianNumber(String raw) {
+    String text = raw == null ? "" : raw.trim().replace('\u00a0', ' ');
+    String comparator = "=";
+    for (String candidate : List.of("<=", ">=", "<", ">", "=")) {
+      if (text.startsWith(candidate)) {
+        comparator = candidate;
+        text = text.substring(candidate.length()).trim();
+        break;
+      }
+    }
+    String compact = text.replace(" ", "");
+    try {
+      String normalized;
+      if (compact.contains(",")) {
+        normalized = compact.replace(".", "").replace(',', '.');
+      } else if (compact.matches("-?\\d{1,3}(\\.\\d{3})+")) {
+        normalized = compact.replace(".", "");
+      } else {
+        normalized = compact;
+      }
+      return new ParsedValue(comparator, new BigDecimal(normalized));
+    } catch (NumberFormatException e) {
+      throw invalid("Valor laboratorial inválido: " + raw);
+    }
+  }
+
+  private BigDecimal parseOptional(String raw, UnitConversion conversion) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    return convert(parseBrazilianNumber(raw).value(), conversion);
+  }
+
+  private BigDecimal convert(BigDecimal value, UnitConversion conversion) {
+    if (conversion.divisor() != null) {
+      return value.divide(conversion.divisor(), 6, RoundingMode.HALF_UP).stripTrailingZeros();
+    }
+    return value.multiply(conversion.multiplier()).stripTrailingZeros();
+  }
+
+  private String parameterCode(String suppliedCode, String parameterName) {
+    if (suppliedCode != null && !suppliedCode.isBlank()) {
+      String code = slug(suppliedCode);
+      if (!code.matches("[a-z][a-z0-9_]*")) {
+        throw invalid("Código de parâmetro laboratorial inválido.");
+      }
+      return PARAMETER_ALIASES.getOrDefault(code.replace('_', ' '), code);
+    }
+    String key = stripAccents(parameterName).toLowerCase(Locale.ROOT)
+        .replace("%", "").trim().replaceAll("\\s+", " ");
+    return PARAMETER_ALIASES.getOrDefault(key, slug(parameterName));
+  }
+
+  private UnitConversion unitConversion(String parameterCode, String originalUnit) {
+    if (originalUnit == null) {
+      return UnitConversion.of(null, BigDecimal.ONE);
+    }
+    String unit = originalUnit.trim().replace('μ', 'µ');
+    String key = stripAccents(unit).toLowerCase(Locale.ROOT)
+        .replace(" ", "").replace("³", "3").replace("µ", "u");
+
+    if ("%".equals(unit)) {
+      return UnitConversion.of("%", BigDecimal.ONE);
+    }
+    if (CELL_COUNT_PARAMETERS.contains(parameterCode)) {
+      if (Set.of("/ul", "/mm3", "cel/ul", "celulas/ul", "cells/ul").contains(key)) {
+        return UnitConversion.of("/µL", BigDecimal.ONE);
+      }
+      if (Set.of("x10^3/ul", "10^3/ul", "10^3/mm3", "mil/mm3", "x10^9/l", "10^9/l")
+          .contains(key)) {
+        return UnitConversion.of("/µL", new BigDecimal("1000"));
+      }
+    }
+    if ("red_blood_cells".equals(parameterCode)
+        && Set.of("x10^6/ul", "10^6/ul", "milhoes/mm3", "x10^12/l", "10^12/l").contains(key)) {
+      return UnitConversion.of("10^6/µL", BigDecimal.ONE);
+    }
+    if ("hemoglobin".equals(parameterCode) || "albumin".equals(parameterCode)) {
+      if ("g/dl".equals(key)) {
+        return UnitConversion.of("g/dL", BigDecimal.ONE);
+      }
+      if ("g/l".equals(key)) {
+        return UnitConversion.divideBy("g/dL", BigDecimal.TEN);
+      }
+    }
+    if ("hematocrit".equals(parameterCode) && "l/l".equals(key)) {
+      return UnitConversion.of("%", new BigDecimal("100"));
+    }
+    if ("creatinine".equals(parameterCode)) {
+      if ("mg/dl".equals(key)) {
+        return UnitConversion.of("mg/dL", BigDecimal.ONE);
+      }
+      if ("umol/l".equals(key)) {
+        return UnitConversion.divideBy("mg/dL", new BigDecimal("88.4"));
+      }
+    }
+    if ("glucose".equals(parameterCode)) {
+      if ("mg/dl".equals(key)) {
+        return UnitConversion.of("mg/dL", BigDecimal.ONE);
+      }
+      if ("mmol/l".equals(key)) {
+        return UnitConversion.of("mg/dL", new BigDecimal("18.01559"));
+      }
+    }
+    if (parameterCode.startsWith("bilirubin")) {
+      if ("mg/dl".equals(key)) {
+        return UnitConversion.of("mg/dL", BigDecimal.ONE);
+      }
+      if ("umol/l".equals(key)) {
+        return UnitConversion.divideBy("mg/dL", new BigDecimal("17.1"));
+      }
+    }
+    if (Set.of("sodium", "potassium").contains(parameterCode)
+        && Set.of("mmol/l", "meq/l").contains(key)) {
+      return UnitConversion.of("mmol/L", BigDecimal.ONE);
+    }
+    if ("calcium".equals(parameterCode)) {
+      if ("mg/dl".equals(key)) {
+        return UnitConversion.of("mg/dL", BigDecimal.ONE);
+      }
+      if ("mmol/l".equals(key)) {
+        return UnitConversion.of("mg/dL", new BigDecimal("4.008"));
+      }
+    }
+    if (Set.of("ast", "alt", "alkaline_phosphatase").contains(parameterCode)
+        && Set.of("u/l", "ui/l").contains(key)) {
+      return UnitConversion.of("U/L", BigDecimal.ONE);
+    }
+    if ("c_reactive_protein".equals(parameterCode)) {
+      if ("mg/l".equals(key)) {
+        return UnitConversion.of("mg/L", BigDecimal.ONE);
+      }
+      if ("mg/dl".equals(key)) {
+        return UnitConversion.of("mg/L", BigDecimal.TEN);
+      }
+    }
+    return UnitConversion.of(unit, BigDecimal.ONE);
+  }
+
+  private static String slug(String text) {
+    String slug = stripAccents(text).toLowerCase(Locale.ROOT)
+        .replaceAll("[^a-z0-9]+", "_")
+        .replaceAll("^_+|_+$", "");
+    return slug.isBlank() ? "parameter" : slug;
+  }
+
+  private static String stripAccents(String text) {
+    return Normalizer.normalize(text, Normalizer.Form.NFD)
+        .replaceAll("\\p{M}", "");
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
+  }
+
+  private static ApiException invalid(String message) {
+    return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_lab_result", message);
+  }
+
+  public record ParsedValue(String comparator, BigDecimal value) {
+  }
+
+  public record NormalizedLabResult(
+      String parameterCode,
+      String parameterName,
+      BigDecimal valueNumeric,
+      String valueText,
+      String comparator,
+      String unit,
+      String originalValue,
+      String originalUnit,
+      BigDecimal referenceLow,
+      BigDecimal referenceHigh,
+      String referenceText,
+      LocalDate resultDate) {
+  }
+
+  private record UnitConversion(String unit, BigDecimal multiplier, BigDecimal divisor) {
+    static UnitConversion of(String unit, BigDecimal multiplier) {
+      return new UnitConversion(unit, multiplier, null);
+    }
+
+    static UnitConversion divideBy(String unit, BigDecimal divisor) {
+      return new UnitConversion(unit, BigDecimal.ONE, divisor);
+    }
+  }
+}

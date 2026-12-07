@@ -34,3 +34,14 @@ app:
   # URL pública do app do paciente, usada para montar o link do convite.
   # Trocar quando o domínio existir (hoje é placeholder — ver docs/deploy.md).
   public-url: ${PUBLIC_URL:https://app.oncotimeline.local}
+  documents:
+    # Bucket name (not ARN) and queue URL are injected by Terraform/ECS.
+    # Empty values keep local/CI startup working; document storage/queue
+    # operations then return 503 until configured.
+    bucket: ${S3_DOCUMENTS_BUCKET:}
+    queue-url: ${SQS_EXTRACTION_QUEUE_URL:}
+    region: ${AWS_REGION:sa-east-1}
+    endpoint: ${AWS_ENDPOINT_URL:}
+    upload-ttl-minutes: 10
+    download-ttl-minutes: 5
+    max-size-bytes: 26214400

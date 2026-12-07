@@ -103,7 +103,8 @@ resource "aws_lambda_function" "worker" {
       DB_HOST             = var.db_host
       DB_NAME             = var.db_name
       DB_SECRET_ARN       = var.db_secret_arn
-      S3_DOCUMENTS_BUCKET = var.documents_bucket_arn
+      AWS_REGION          = var.aws_region
+      S3_DOCUMENTS_BUCKET = var.documents_bucket_name
     }
   }
 

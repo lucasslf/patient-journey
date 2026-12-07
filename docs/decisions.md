@@ -1,4 +1,4 @@
-# Decisões — log da Fase 0
+# Decisões — log das Fases 0 e 1
 
 Decisões fechadas pelo usuário (não reabrir) estão no plano de
 implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
@@ -33,10 +33,33 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 | Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; `deploy-api` ligado no CI. Runtime do worker (Lambda) ainda aberto — acompanha a linguagem quando a Fase 4 chegar. |
 | Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
 | Engine do PDF | Fase 5 | Chromium headless vs gerador programático. |
-| Push de alertas | Após Fase 4 | Padrão: só selo no painel. |
+| Push de alertas | Provisório (2026-12-07) | **Só selo no painel, sem push por enquanto.** Os médicos ainda não responderam; o usuário mandou seguir com o padrão mais fácil e corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
+| Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |
+| Runtime do worker / provedor de LLM | Aberto | Não decidir nesta fatia. A API só enfileira `document_id` na SQS; o worker Lambda continua desligado (`enable_worker = false`) até a fatia de extração. |
 | Busca por medicamento (US-17) | Fase 3 | Depende da resposta dos médicos + ponto de coleta do nome do medicamento. |
 | E-mail de alertas | A fornecer no primeiro deploy | `alert_email` no tfvars (ver `docs/deploy.md`). |
 | Conta AWS + credenciais de deploy | A fornecer | Role OIDC + secrets do GitHub (ver `docs/deploy.md`). |
 | Ícones PNG do PWA (192/512) | Antes do piloto | Gerar a partir de `apps/web-patient/public/icons/icon.svg`. |
 | Estratégia de cache offline do service worker | Fase 1 | Hoje o `sw.js` só repassa requisições. |
 | Retenção do `audit_log` | Proposta: vigência do vínculo + 5 anos | **Confirmar com advogado** (plano técnico §7.1). |
+
+## Fase 1, fatia 1 — fundação de documentos (2026-12-07)
+
+- Os médicos ainda não responderam às duas perguntas restantes do piloto.
+  Por direção do usuário, o trabalho segue com os padrões mais fáceis e será
+  corrigido se as respostas pedirem outra coisa:
+  - **Alertas:** só selo vermelho no painel do médico; sem notificações push
+    por enquanto.
+  - **Validação da IA:** modelo leve; o paciente confirma/corrige e os dados
+    ficam utilizáveis, sem fila obrigatória de revisão do médico.
+- Upload direto ao S3 com URL pré-assinada curta (PUT vinculado a tipo e
+  tamanho), conclusão idempotente que verifica o objeto e enfileira somente o
+  `document_id` na SQS. Download também só por URL pré-assinada curta.
+- Dados objetivos extraídos (`objective_data`, `lab_results`) ficam separados
+  dos dados só do médico (`doctor_only_data`); o DTO do paciente não tem os
+  campos de interpretação/conclusão.
+- Normalização laboratorial obrigatória já na confirmação/validação:
+  **Segmentados → neutrófilos**, vírgula decimal brasileira e unidades
+  canônicas para os alertas futuros.
+- Runtime do worker e provedor de LLM continuam abertos; nenhuma extração
+  falsa foi implementada nesta fatia.

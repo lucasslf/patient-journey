@@ -148,7 +148,7 @@ resource "aws_iam_role_policy" "api_task" {
     Statement = [
       {
         Sid      = "S3DocumentosRelatorios"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Action   = ["s3:GetObject", "s3:PutObject"]
         Effect   = "Allow"
         Resource = ["${var.documents_bucket_arn}/*", "${var.reports_bucket_arn}/*"]
       },
@@ -286,9 +286,10 @@ resource "aws_ecs_task_definition" "api" {
       { name = "DB_HOST", value = var.db_host },
       { name = "DB_PORT", value = "5432" },
       { name = "DB_NAME", value = var.db_name },
-      { name = "S3_DOCUMENTS_BUCKET", value = var.documents_bucket_arn },
-      { name = "S3_REPORTS_BUCKET", value = var.reports_bucket_arn },
+      { name = "S3_DOCUMENTS_BUCKET", value = var.documents_bucket_name },
+      { name = "S3_REPORTS_BUCKET", value = var.reports_bucket_name },
       { name = "SQS_EXTRACTION_QUEUE_URL", value = var.extraction_queue_url },
+      { name = "AWS_REGION", value = var.aws_region },
       { name = "PORT", value = tostring(var.api_port) }
     ]
 

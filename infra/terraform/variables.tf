@@ -91,3 +91,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "documents_cors_allowed_origins" {
+  description = "Origens permitidas para upload/download pré-assinado direto do navegador no bucket de documentos. O padrão * é temporário até o domínio próprio existir; a URL pré-assinada continua sendo a autorização."
+  type        = list(string)
+  default     = ["*"]
+}

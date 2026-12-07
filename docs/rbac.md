@@ -1,4 +1,4 @@
-# RBAC — regras de acesso e matriz de testes (Fase 0)
+# RBAC — regras de acesso e matriz de testes (Fases 0 e 1)
 
 Fonte: plano técnico §4 e §7, PRD RF-01/RF-05/RNF-01. O contrato formal está
 em `docs/openapi.yaml` (cada operação autenticada declara `x-papeis`).
@@ -31,6 +31,28 @@ pacientes" ou "todos os médicos".
 | `POST /cadastro?token=...` | público (com token) | Token válido + consentimento com hash do termo vigente |
 | `GET /me` | `medico`, `paciente` | Perfil conforme o papel; paciente nunca recebe campos clínicos |
 
+## Regras por endpoint (Fase 1, fatia 1 — documentos)
+
+| Endpoint | Papéis | Regra |
+|---|---|---|
+| `POST /documents/uploads` | `paciente` | Cria upload pendente só para o próprio paciente; valida tipo/extensão e tamanho; devolve URL pré-assinada curta de PUT |
+| `POST /documents/{id}/upload-url` | `paciente` | Só documento próprio ainda pendente; emite nova URL curta |
+| `POST /documents/{id}/complete-upload` | `paciente` | Só documento próprio; verifica objeto no S3, marca recebido e enfileira `document_id`; idempotente/repetível |
+| `GET /documents` | `paciente` | Só documentos próprios; busca/filtros por categoria, status e período |
+| `GET /documents/{id}` | `paciente` | Só documento próprio; DTO sem campos só do médico |
+| `POST /documents/{id}/download-url` | `paciente` | Só documento próprio já enviado; URL curta; audita emissão |
+| `PATCH /documents/{id}` | `paciente` | Só documento próprio; corrige título, categoria e data |
+| `POST /documents/{id}/confirm-extraction` | `paciente` | Só documento próprio extraído; confirma/corrige dados objetivos e resultados laboratoriais (validação leve) |
+| `GET /doctor/patients/{patientId}/documents` | `medico` | Só paciente vinculado ao médico autenticado |
+| `GET /doctor/documents/{id}` | `medico` | Só documento de paciente vinculado; inclui dados só do médico |
+| `POST /doctor/documents/{id}/download-url` | `medico` | Só documento de paciente vinculado já enviado; URL curta; audita emissão |
+| `POST /doctor/documents/{id}/validate` | `medico` | Só documento extraído de paciente vinculado; valida/corrige dados objetivos e só do médico |
+
+Auditoria de documentos: criação do upload, emissão de URL de upload,
+conclusão do upload, enfileiramento, leitura clínica, emissão de URL de
+download, edição de metadados, confirmação do paciente e validação do médico.
+Metadados de auditoria não carregam valores clínicos nem nomes de arquivo.
+
 ## Regras transversais
 
 1. **Acesso cruzado → 403, nunca 404.** Um médico pedindo o convite de
@@ -40,7 +62,8 @@ pacientes" ou "todos os médicos".
    alerta, comentário médico e relatório não existem no serializer do
    papel paciente — em nenhum endpoint, presente ou futuro.
 4. **Auditoria:** login, falha de login, logout, convite criado/revogado/
-   aceito e consentimento concedido geram eventos em `audit_log`.
+   aceito, consentimento concedido e os eventos de documentos acima geram
+   eventos em `audit_log`.
 
 ## Matriz de testes — critério de saída da Fase 0
 

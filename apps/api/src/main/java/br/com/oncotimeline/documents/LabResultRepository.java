@@ -1,0 +1,12 @@
+package br.com.oncotimeline.documents;
+
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface LabResultRepository extends JpaRepository<LabResult, UUID> {
+
+  List<LabResult> findByDocumentIdOrderByParameterNameAsc(UUID documentId);
+
+  void deleteByDocumentId(UUID documentId);
+}
