@@ -27,9 +27,10 @@ module "rds" {
 }
 
 module "s3" {
-  source      = "./modules/s3"
-  project     = var.project
-  environment = var.environment
+  source                         = "./modules/s3"
+  project                        = var.project
+  environment                    = var.environment
+  documents_cors_allowed_origins = var.documents_cors_allowed_origins
 }
 
 module "ecs" {
@@ -48,24 +49,27 @@ module "ecs" {
   db_name               = var.db_name
   db_secret_arn         = module.rds.master_secret_arn
   documents_bucket_arn  = module.s3.documents_bucket_arn
+  documents_bucket_name = module.s3.documents_bucket_name
   reports_bucket_arn    = module.s3.reports_bucket_arn
+  reports_bucket_name   = module.s3.reports_bucket_name
   extraction_queue_url  = module.sqs_lambda.queue_url
   extraction_queue_arn  = module.sqs_lambda.queue_arn
 }
 
 module "sqs_lambda" {
-  source               = "./modules/sqs-lambda"
-  project              = var.project
-  environment          = var.environment
-  vpc_id               = module.vpc.vpc_id
-  private_subnet_ids   = module.vpc.private_subnet_ids
-  security_group_id    = module.vpc.worker_security_group_id
-  enable_worker        = var.enable_worker
-  worker_zip_path      = var.worker_zip_path
-  documents_bucket_arn = module.s3.documents_bucket_arn
-  db_host              = module.rds.address
-  db_name              = var.db_name
-  db_secret_arn        = module.rds.master_secret_arn
+  source                = "./modules/sqs-lambda"
+  project               = var.project
+  environment           = var.environment
+  vpc_id                = module.vpc.vpc_id
+  private_subnet_ids    = module.vpc.private_subnet_ids
+  security_group_id     = module.vpc.worker_security_group_id
+  enable_worker         = var.enable_worker
+  worker_zip_path       = var.worker_zip_path
+  documents_bucket_arn  = module.s3.documents_bucket_arn
+  documents_bucket_name = module.s3.documents_bucket_name
+  db_host               = module.rds.address
+  db_name               = var.db_name
+  db_secret_arn         = module.rds.master_secret_arn
 }
 
 module "cloudfront" {

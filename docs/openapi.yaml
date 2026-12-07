@@ -4,10 +4,10 @@ info:
   description: |
     API REST do Patient Journey (OncoTimeline) — MVP 1.
 
-    **Escopo desta especificação: Fase 0 (Épico 1: US-01, US-02, US-03).**
-    Autenticação, convites individualizados, cadastro do paciente e
-    consentimento LGPD. Endpoints de documentos, timeline, alertas e
-    relatório chegam nas Fases 1–5 e serão adicionados a este arquivo.
+    **Escopo desta especificação: Fase 0 (Épico 1) + Fase 1, fatia 1
+    (fundação de documentos do Épico 2).** Autenticação, convites,
+    cadastro, consentimento LGPD e APIs de documentos. Timeline, alertas,
+    relatório e worker de extração chegam nas fatias/fases seguintes.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
     - RBAC no servidor, por endpoint. Paciente só acessa o próprio
@@ -48,6 +48,8 @@ tags:
     description: Termo de consentimento vigente (público, para a tela de cadastro).
   - name: Eu
     description: Perfil do usuário autenticado.
+  - name: Documentos
+    description: Upload, biblioteca, confirmação leve e validação médica (US-04 a US-09).
 paths:
   /auth/login:
     post:
@@ -485,6 +487,430 @@ paths:
                   - $ref: '#/components/schemas/PacientePerfil'
         '401':
           $ref: '#/components/responses/NaoAutenticado'
+  /documents/uploads:
+    post:
+      tags: [Documentos]
+      summary: Cria upload pendente e devolve URL pré-assinada de PUT
+      description: |
+        Valida extensão/tipo e tamanho (máximo 25 MB), cria o documento em
+        `pending_upload` e devolve URL curta do S3 vinculada a Content-Type e
+        Content-Length. Audita `document.upload_created`.
+      operationId: createDocumentUpload
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUploadRequest'
+      responses:
+        '201':
+          description: Upload pendente criado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadCreated'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+        '503':
+          description: Armazenamento indisponível ou não configurado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /documents/{documentId}/upload-url:
+    post:
+      tags: [Documentos]
+      summary: Emite nova URL curta para upload ainda pendente
+      operationId: refreshDocumentUploadUrl
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Nova URL de upload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadUrl'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Documento não está aguardando upload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /documents/{documentId}/complete-upload:
+    post:
+      tags: [Documentos]
+      summary: Verifica o objeto enviado e enfileira a extração
+      description: |
+        Verifica tamanho e tipo no S3, marca `received`, enfileira somente o
+        `document_id` e marca `queued`. Idempotente após enfileirar e
+        repetível se o enfileiramento falhar. Audita conclusão e
+        enfileiramento.
+      operationId: completeDocumentUpload
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Documento recebido/enfileirado (ou estado atual, em repetição).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSummary'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Arquivo ainda não recebido ou divergente do upload informado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '410':
+          description: Prazo do upload expirou sem objeto recebido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '503':
+          description: Fila indisponível; concluir novamente para repetir.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /documents:
+    get:
+      tags: [Documentos]
+      summary: Lista/busca documentos do próprio paciente
+      operationId: listPatientDocuments
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - name: query
+          in: query
+          schema: { type: string }
+          description: Busca em título e nome original do arquivo.
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentCategory'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentStatus'
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Documentos do paciente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /documents/{documentId}:
+    get:
+      tags: [Documentos]
+      summary: Detalha documento do próprio paciente
+      description: DTO do paciente, sem interpretação/conclusão nem campos só do médico. Audita leitura clínica.
+      operationId: getPatientDocument
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Documento do paciente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+    patch:
+      tags: [Documentos]
+      summary: Corrige título, categoria e/ou data do documento
+      operationId: updatePatientDocument
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDocumentRequest'
+      responses:
+        '200':
+          description: Documento atualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /documents/{documentId}/download-url:
+    post:
+      tags: [Documentos]
+      summary: Emite URL curta de download do documento próprio
+      description: Audita `document.download_url_issued`.
+      operationId: patientDocumentDownloadUrl
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: URL pré-assinada curta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadUrl'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Documento ainda não enviado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /documents/{documentId}/confirm-extraction:
+    post:
+      tags: [Documentos]
+      summary: Paciente confirma/corrige a extração (validação leve)
+      description: |
+        Sem fila obrigatória de revisão. Resultados laboratoriais são
+        normalizados (Segmentados vira neutrófilos; vírgula decimal e
+        unidades canônicas). Audita `document.extraction_confirmed`.
+      operationId: confirmDocumentExtraction
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmExtractionRequest'
+      responses:
+        '200':
+          description: Extração confirmada pelo paciente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Extração ainda não pronta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}/documents:
+    get:
+      tags: [Documentos]
+      summary: Lista/busca documentos de paciente vinculado
+      operationId: listDoctorPatientDocuments
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - name: query
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentCategory'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentStatus'
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Documentos do paciente vinculado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /doctor/documents/{documentId}:
+    get:
+      tags: [Documentos]
+      summary: Detalha documento de paciente vinculado
+      description: Inclui dados só do médico. Audita leitura clínica.
+      operationId: getDoctorDocument
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Documento com dados objetivos e só do médico.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /doctor/documents/{documentId}/download-url:
+    post:
+      tags: [Documentos]
+      summary: Emite URL curta de download para o médico vinculado
+      description: Audita `document.download_url_issued`.
+      operationId: doctorDocumentDownloadUrl
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: URL pré-assinada curta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadUrl'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Documento ainda não enviado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /doctor/documents/{documentId}/validate:
+    post:
+      tags: [Documentos]
+      summary: Médico valida/corrige a extração
+      description: |
+        Validação pontual do médico (US-09), sem fila obrigatória. Pode
+        corrigir metadados, dados objetivos, dados só do médico e resultados
+        laboratoriais normalizados. Audita `document.doctor_validated`.
+      operationId: validateDoctorDocument
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorValidationRequest'
+      responses:
+        '200':
+          description: Documento validado pelo médico.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Extração ainda não pronta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
 components:
   securitySchemes:
     bearerAuth:
@@ -504,6 +930,22 @@ components:
         type: string
         format: uuid
       description: ID do convite.
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID do documento.
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID do paciente vinculado.
   responses:
     NaoAutenticado:
       description: Sem token, token inválido ou expirado.
@@ -761,3 +1203,230 @@ components:
             nome:
               type: string
               example: Dra. Emilia Carol
+    DocumentCategory:
+      type: string
+      enum: [laboratory, imaging, pathology, immunohistochemistry, molecular_test]
+    DocumentStatus:
+      type: string
+      enum: [pending_upload, received, queued, processing, extracted, confirmed, failed, upload_expired]
+    CreateUploadRequest:
+      type: object
+      required: [filename, contentType, sizeBytes]
+      properties:
+        filename: { type: string, maxLength: 255, example: hemograma.pdf }
+        contentType: { type: string, example: application/pdf }
+        sizeBytes: { type: integer, format: int64, minimum: 1, maximum: 26214400 }
+        title: { type: string, maxLength: 200, nullable: true }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+    UpdateDocumentRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200, nullable: true }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+    LabResultInput:
+      type: object
+      required: [parameterName]
+      properties:
+        parameterCode: { type: string, nullable: true }
+        parameterName: { type: string, example: Segmentados }
+        value:
+          type: string
+          nullable: true
+          description: Valor como texto para aceitar vírgula decimal e comparadores, ex. "6,8" ou "<1.000".
+        valueText: { type: string, nullable: true }
+        unit: { type: string, nullable: true, example: /mm3 }
+        referenceLow: { type: string, nullable: true }
+        referenceHigh: { type: string, nullable: true }
+        referenceText: { type: string, nullable: true }
+        resultDate: { type: string, format: date, nullable: true }
+    ConfirmExtractionRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200, nullable: true }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        objectiveData:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Dados objetivos visíveis ao paciente; interpretação/conclusão não é aceita aqui.
+        labResults:
+          type: array
+          maxItems: 200
+          nullable: true
+          items:
+            $ref: '#/components/schemas/LabResultInput'
+    DoctorValidationRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200, nullable: true }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        objectiveData:
+          type: object
+          additionalProperties: true
+          nullable: true
+        doctorOnlyData:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Interpretação/conclusão; nunca serializado ao paciente.
+        labResults:
+          type: array
+          maxItems: 200
+          nullable: true
+          items:
+            $ref: '#/components/schemas/LabResultInput'
+    LabResult:
+      type: object
+      required: [id, parameterCode, parameterName, comparator]
+      properties:
+        id: { type: string, format: uuid }
+        parameterCode: { type: string, example: neutrophils }
+        parameterName: { type: string, example: Segmentados }
+        valueNumeric: { type: number, nullable: true }
+        valueText: { type: string, nullable: true }
+        comparator: { type: string, enum: ['<', '<=', '=', '>=', '>'] }
+        unit: { type: string, nullable: true, example: /µL }
+        originalValue: { type: string, nullable: true }
+        originalUnit: { type: string, nullable: true }
+        referenceLow: { type: number, nullable: true }
+        referenceHigh: { type: number, nullable: true }
+        referenceText: { type: string, nullable: true }
+        resultDate: { type: string, format: date, nullable: true }
+    DocumentSummary:
+      type: object
+      required: [id, patientId, title, status, originalFilename, contentType, sizeBytes, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        title: { type: string }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        patientConfirmedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PatientDocument:
+      type: object
+      description: Sem doctorOnlyData, interpretação, conclusão, alerta ou relatório.
+      required: [id, patientId, title, status, originalFilename, contentType, sizeBytes, objectiveData, labResults, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        title: { type: string }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        objectiveData:
+          type: object
+          additionalProperties: true
+        labResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabResult'
+        patientConfirmedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DoctorDocument:
+      type: object
+      required: [id, patientId, title, status, originalFilename, contentType, sizeBytes, objectiveData, doctorOnlyData, labResults, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        title: { type: string }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        objectiveData:
+          type: object
+          additionalProperties: true
+        doctorOnlyData:
+          type: object
+          additionalProperties: true
+        labResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabResult'
+        extractionError: { type: string, nullable: true }
+        uploadedAt: { type: string, format: date-time, nullable: true }
+        queuedAt: { type: string, format: date-time, nullable: true }
+        extractedAt: { type: string, format: date-time, nullable: true }
+        patientConfirmedAt: { type: string, format: date-time, nullable: true }
+        doctorValidatedAt: { type: string, format: date-time, nullable: true }
+        doctorValidatedBy: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UploadCreated:
+      type: object
+      required: [document, uploadUrl, uploadExpiresAt, requiredHeaders]
+      properties:
+        document:
+          $ref: '#/components/schemas/DocumentSummary'
+        uploadUrl: { type: string, format: uri }
+        uploadExpiresAt: { type: string, format: date-time }
+        requiredHeaders:
+          type: object
+          additionalProperties: { type: string }
+    UploadUrl:
+      type: object
+      required: [documentId, uploadUrl, uploadExpiresAt, requiredHeaders]
+      properties:
+        documentId: { type: string, format: uuid }
+        uploadUrl: { type: string, format: uri }
+        uploadExpiresAt: { type: string, format: date-time }
+        requiredHeaders:
+          type: object
+          additionalProperties: { type: string }
+    DownloadUrl:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+    DocumentList:
+      type: object
+      required: [documents, total, page, size]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentSummary'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }

@@ -52,6 +52,10 @@ variable "documents_bucket_arn" {
   type = string
 }
 
+variable "documents_bucket_name" {
+  type = string
+}
+
 variable "db_host" {
   description = "Host do RDS (sem porta)."
   type        = string

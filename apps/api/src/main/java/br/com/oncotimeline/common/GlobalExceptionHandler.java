@@ -8,8 +8,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Converte exceções para o formato de erro do contrato (docs/openapi.yaml). */
@@ -36,6 +38,16 @@ public class GlobalExceptionHandler {
     return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
         .body(new ErrorResponse(new ErrorResponse.Erro("dados_invalidos",
             "Verifique os campos informados.", detalhes)));
+  }
+
+  @ExceptionHandler({
+      MethodArgumentTypeMismatchException.class,
+      HttpMessageNotReadableException.class
+  })
+  public ResponseEntity<ErrorResponse> handleInvalidRequest(Exception ex) {
+    return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+        .body(new ErrorResponse(new ErrorResponse.Erro("invalid_request",
+            "Verifique os dados informados.")));
   }
 
   @ExceptionHandler(AccessDeniedException.class)

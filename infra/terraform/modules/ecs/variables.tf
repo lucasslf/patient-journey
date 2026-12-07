@@ -75,7 +75,15 @@ variable "documents_bucket_arn" {
   type = string
 }
 
+variable "documents_bucket_name" {
+  type = string
+}
+
 variable "reports_bucket_arn" {
+  type = string
+}
+
+variable "reports_bucket_name" {
   type = string
 }
 

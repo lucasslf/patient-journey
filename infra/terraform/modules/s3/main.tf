@@ -89,3 +89,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "buckets" {
 # O bucket do PWA é lido pelo CloudFront via Origin Access Control (OAC).
 # A policy que permite o acesso é criada no módulo cloudfront (precisa do
 # ARN da distribuição), então aqui só expomos os dados necessários.
+
+# Browser uploads/downloads use short-lived presigned URLs directly against
+# S3, so the documents bucket needs CORS. This does not make objects public:
+# every PUT/GET still needs a valid presigned URL. Tighten origins when the
+# production domain is chosen.
+resource "aws_s3_bucket_cors_configuration" "documents" {
+  bucket = aws_s3_bucket.buckets["documents"].id
+
+  cors_rule {
+    allowed_headers = ["content-type", "content-length"]
+    allowed_methods = ["PUT", "GET", "HEAD"]
+    allowed_origins = var.documents_cors_allowed_origins
+    expose_headers  = ["ETag"]
+    max_age_seconds = 300
+  }
+}
