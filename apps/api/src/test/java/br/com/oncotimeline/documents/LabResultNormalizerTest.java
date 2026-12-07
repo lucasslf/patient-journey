@@ -36,7 +36,7 @@ class LabResultNormalizerTest {
   void convertsThousandsOfCellsPerMicroliter() {
     var result = normalizer.normalize(input("Segmentados", "0,85", "x10^3/µL"), LocalDate.now());
 
-    assertEquals(new BigDecimal("850.00").stripTrailingZeros(), result.valueNumeric());
+    assertEquals(new BigDecimal("850"), result.valueNumeric());
     assertEquals("/µL", result.unit());
   }
 

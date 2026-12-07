@@ -18,9 +18,9 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
       where d.patient.id = :patientId
         and (:category is null or cast(d.category as string) = :category)
         and (:status is null or cast(d.status as string) = :status)
-        and (:fromDate is null or d.documentDate >= :fromDate)
-        and (:toDate is null or d.documentDate <= :toDate)
-        and (:query is null
+        and (cast(:fromDate as date) is null or d.documentDate >= :fromDate)
+        and (cast(:toDate as date) is null or d.documentDate <= :toDate)
+        and (cast(:query as string) is null
              or lower(d.title) like lower(concat('%', :query, '%')) escape '\\'
              or lower(d.originalFilename) like lower(concat('%', :query, '%')) escape '\\')
       """)
