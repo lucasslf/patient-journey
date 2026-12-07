@@ -154,13 +154,13 @@ resource "aws_lambda_function" "worker" {
     security_group_ids = [var.security_group_id]
   }
 
+  # AWS_REGION is reserved and provided by the Lambda runtime.
   environment {
     variables = {
       DB_HOST             = var.db_host
       DB_PORT             = "5432"
       DB_NAME             = var.db_name
       DB_SECRET_ARN       = var.db_secret_arn
-      # AWS_REGION is reserved and provided by the Lambda runtime.
       S3_DOCUMENTS_BUCKET = var.documents_bucket_name
       BEDROCK_MODEL_ID    = var.bedrock_model_id
       MAX_RECEIVE_COUNT   = "5"
