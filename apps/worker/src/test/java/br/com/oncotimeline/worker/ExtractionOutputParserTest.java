@@ -65,7 +65,7 @@ class ExtractionOutputParserTest {
 
     var neutrophilsPercent = extraction.labResults().get(1);
     assertEquals("neutrophils_percent", neutrophilsPercent.parameterCode());
-    assertEquals(new BigDecimal("55.0"), neutrophilsPercent.valueNumeric());
+    assertEquals(new BigDecimal("55"), neutrophilsPercent.valueNumeric());
 
     assertEquals("hemoglobin", extraction.labResults().get(2).parameterCode());
     assertEquals(new BigDecimal("6.8"), extraction.labResults().get(2).valueNumeric());

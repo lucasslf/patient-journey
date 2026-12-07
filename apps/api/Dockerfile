@@ -10,8 +10,10 @@ COPY document-core/pom.xml document-core/
 COPY api/pom.xml api/
 COPY worker/pom.xml worker/
 COPY document-core/src document-core/src
-# Instala o módulo compartilhado no repo local do builder; sem isso, a
-# resolução de dependências da API procuraria o document-core no Central.
+# Instala o POM pai e o módulo compartilhado no repo local do builder; sem
+# isso, a resolução de dependências da API procuraria o document-core (e o
+# POM pai dele) no Central.
+RUN mvn -B -ntp install -DskipTests -N
 RUN mvn -B -ntp install -DskipTests -pl document-core
 # Baixa as dependências da API antes do código (cache de camadas).
 RUN mvn -B -ntp dependency:go-offline -pl api
