@@ -1,5 +1,6 @@
 package br.com.oncotimeline.domain;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -7,6 +8,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +18,13 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
   Optional<Patient> findByUserId(UUID userId);
 
   long countByDoctorId(UUID doctorId);
+
+  /** Pilot slots: discharged patients no longer occupy a slot. */
+  long countByDoctorIdAndDischargedAtIsNull(UUID doctorId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Patient p where p.id = :id")
+  Optional<Patient> findByIdForUpdate(@Param("id") UUID id);
 
   List<Patient> findByDeletionRequestedAtIsNotNullAndPurgeAfterLessThanEqualOrderByPurgeAfterAscIdAsc(
       Instant now, Pageable pageable);
@@ -36,16 +45,18 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
 
   /**
    * Linked patients only. Name remains searchable so the doctor can see the
-   * minimal blocked placeholder and occupied slot. Clinical/dashboard fields
-   * are searchable only while consent is active and deletion was not
-   * requested; otherwise matching them would leak through search.
+   * minimal blocked/archived placeholder. Clinical/dashboard fields are
+   * searchable only while the patient is not discharged, consent is active,
+   * and deletion was not requested; otherwise matching them would leak
+   * through search.
    */
   @Query("""
       select p from Patient p
       where p.doctor.id = :doctorId
         and (cast(:query as string) is null
              or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
-             or (p.deletionRequestedAt is null
+             or (p.dischargedAt is null
+                 and p.deletionRequestedAt is null
                  and exists (
                    select c.id from ConsentRecord c
                    where c.patient = p and c.revogadoEm is null)

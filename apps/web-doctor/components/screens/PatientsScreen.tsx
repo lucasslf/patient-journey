@@ -76,7 +76,7 @@ export function PatientsScreen() {
         {loading && !data ? (
           <LoadingNotice label="Carregando pacientes…" />
         ) : (
-          <PatientCards patients={data?.patients ?? []} />
+          <PatientCards patients={data?.patients ?? []} onChanged={() => void load(appliedQuery)} />
         )}
       </section>
       <InviteManager slots={data?.slots ?? null} onChanged={() => void load(appliedQuery)} />

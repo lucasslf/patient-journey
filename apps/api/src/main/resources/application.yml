@@ -41,6 +41,10 @@ app:
     # Terraform injects the staging CloudFront origin. Local example:
     # AUTH_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:}
+    # Only deployed CloudFront->ALB sets this (Terraform): trust the
+    # CloudFront-Viewer-Address header as the hashed limiter IP bucket.
+    # Local/direct deployments leave it false and use the remote address.
+    trust-viewer-address-header: ${AUTH_TRUST_VIEWER_ADDRESS_HEADER:false}
   invites:
     # Validade do convite e limite de vagas (PRD RF-01: 5 por médico).
     expiry-days: 30

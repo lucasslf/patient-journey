@@ -81,6 +81,18 @@ public class Patient {
   @Column(name = "servico_referencia")
   private String servicoReferencia;
 
+  /**
+   * Discharge/archive by the linked doctor: doctor clinical access ends and
+   * the pilot slot frees immediately. doctor_id keeps the original pair so
+   * only that same doctor can relink; patient data/rights are untouched.
+   */
+  @Column(name = "discharged_at")
+  private Instant dischargedAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "discharged_by_doctor_id")
+  private Doctor dischargedByDoctor;
+
   /** LGPD deletion request: access is blocked immediately, purge is deferred. */
   @Column(name = "deletion_requested_at")
   private Instant deletionRequestedAt;

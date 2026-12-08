@@ -312,6 +312,9 @@ resource "aws_ecs_task_definition" "api" {
       # is configured, same gate as documents CORS).
       { name = "AUTH_COOKIE_SECURE", value = "true" },
       { name = "AUTH_ALLOWED_ORIGINS", value = join(",", var.auth_allowed_origins) },
+      # CloudFront sets CloudFront-Viewer-Address; API hashes it for the
+      # shared auth limiter IP bucket and never stores/logs the raw value.
+      { name = "AUTH_TRUST_VIEWER_ADDRESS_HEADER", value = "true" },
       { name = "PORT", value = tostring(var.api_port) }
     ]
 

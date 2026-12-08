@@ -43,6 +43,7 @@ class AuthServiceTest {
   @Mock private PasswordEncoder passwordEncoder;
   @Mock private JwtService jwtService;
   @Mock private AuditService auditService;
+  @Mock private AuthAttemptLimiter attemptLimiter;
 
   private AuthService service;
   private User patientUser;
@@ -51,7 +52,8 @@ class AuthServiceTest {
   @BeforeEach
   void setup() {
     service = new AuthService(userRepository, doctorRepository, patientRepository,
-        refreshTokenRepository, passwordEncoder, jwtService, auditService, 30);
+        refreshTokenRepository, passwordEncoder, jwtService, auditService,
+        attemptLimiter, 30);
     patientUser = user(PapelUsuario.PACIENTE);
     doctorUser = user(PapelUsuario.MEDICO);
     Patient patient = new Patient();
@@ -137,7 +139,8 @@ class AuthServiceTest {
     when(passwordEncoder.encode("nova-senha-forte-456")).thenReturn("hash-novo");
     AuthService.IssuedSession session = service.changePassword(patientUser.getId(),
         new AuthDtos.ChangePasswordRequest(
-            "senha-atual-123", "nova-senha-forte-456", "nova-senha-forte-456"));
+            "senha-atual-123", "nova-senha-forte-456", "nova-senha-forte-456"),
+        "203.0.113.10");
     assertEquals("hash-novo", patientUser.getSenhaHash());
     assertNotNull(session.refreshPlain());
     verify(refreshTokenRepository).revokeAllForUser(eq(patientUser.getId()), any());
@@ -152,30 +155,47 @@ class AuthServiceTest {
     ApiException wrong = assertThrows(ApiException.class, () -> service.changePassword(
         patientUser.getId(),
         new AuthDtos.ChangePasswordRequest(
-            "errada-123456", "nova-senha-forte-456", "nova-senha-forte-456")));
+            "errada-123456", "nova-senha-forte-456", "nova-senha-forte-456"),
+        "203.0.113.10"));
     assertEquals(422, wrong.getStatus().value());
     assertEquals("senha_atual_invalida", wrong.getCodigo());
 
     ApiException mismatch = assertThrows(ApiException.class, () -> service.changePassword(
         patientUser.getId(),
         new AuthDtos.ChangePasswordRequest(
-            "senha-atual-123", "nova-senha-forte-456", "outra-senha-forte-789")));
+            "senha-atual-123", "nova-senha-forte-456", "outra-senha-forte-789"),
+        "203.0.113.10"));
     assertEquals("senha_confirmacao_diverge", mismatch.getCodigo());
   }
 
   @Test
-  void repeatedWrongCurrentPasswordHitsAttemptLimit() {
-    when(userRepository.findById(patientUser.getId())).thenReturn(Optional.of(patientUser));
-    when(passwordEncoder.matches(any(), eq("hash-atual"))).thenReturn(false);
-    for (int i = 0; i < AuthService.MAX_PASSWORD_CHANGE_FAILURES; i++) {
-      assertThrows(ApiException.class, () -> service.changePassword(patientUser.getId(),
-          new AuthDtos.ChangePasswordRequest(
-              "errada-123456", "nova-senha-forte-456", "nova-senha-forte-456")));
-    }
-    ApiException limited = assertThrows(ApiException.class, () -> service.changePassword(
-        patientUser.getId(),
-        new AuthDtos.ChangePasswordRequest(
-            "errada-123456", "nova-senha-forte-456", "nova-senha-forte-456")));
-    assertEquals(429, limited.getStatus().value());
+  void loginFailureRecordsSharedLimiterAndSuccessResetsIdentifier() {
+    when(userRepository.findByEmailIgnoreCase("maria@example.com"))
+        .thenReturn(Optional.of(patientUser));
+    when(passwordEncoder.matches("errada-123456", "hash-atual")).thenReturn(false);
+    ApiException error = assertThrows(ApiException.class, () -> service.login(
+        new AuthDtos.LoginRequest("maria@example.com", "errada-123456"),
+        "203.0.113.10"));
+    assertEquals("credenciais_invalidas", error.getCodigo());
+    verify(attemptLimiter).requireBudget(any());
+    verify(attemptLimiter).recordFailure(any());
+
+    when(passwordEncoder.matches("senha-atual-123", "hash-atual")).thenReturn(true);
+    service.login(new AuthDtos.LoginRequest("maria@example.com", "senha-atual-123"),
+        "203.0.113.10");
+    verify(attemptLimiter).reset(any());
+  }
+
+  @Test
+  void unknownLoginIsGenericAndStillLimited() {
+    when(userRepository.findByEmailIgnoreCase("ninguem@example.com"))
+        .thenReturn(Optional.empty());
+    when(passwordEncoder.matches(eq("errada-123456"), any())).thenReturn(false);
+    ApiException error = assertThrows(ApiException.class, () -> service.login(
+        new AuthDtos.LoginRequest("ninguem@example.com", "errada-123456"),
+        "203.0.113.10"));
+    assertEquals(401, error.getStatus().value());
+    assertEquals("credenciais_invalidas", error.getCodigo());
+    verify(attemptLimiter).recordFailure(any());
   }
 }

@@ -94,7 +94,11 @@ export interface SlotUsage {
   available: number;
 }
 
-export type PatientAccessStatus = "active" | "consent_revoked" | "deletion_requested";
+export type PatientAccessStatus =
+  | "active"
+  | "discharged"
+  | "consent_revoked"
+  | "deletion_requested";
 
 export interface PatientSummary {
   id: string;
@@ -114,6 +118,7 @@ export interface PatientSummary {
   lastDocumentAt: string | null;
   lastActivityAt: string | null;
   createdAt: string;
+  dischargedAt: string | null;
 }
 
 export interface PatientList {
@@ -636,6 +641,20 @@ export class DoctorApiClient {
     return this.request<PatientList>(`/doctor/patients?${search.toString()}`, {
       method: "GET",
     });
+  }
+
+  dischargePatient(patientId: string): Promise<PatientSummary> {
+    return this.request<PatientSummary>(
+      `/doctor/patients/${encodeURIComponent(patientId)}/discharge`,
+      { method: "POST", body: JSON.stringify({ confirm: true }) },
+    );
+  }
+
+  relinkPatient(patientId: string): Promise<PatientSummary> {
+    return this.request<PatientSummary>(
+      `/doctor/patients/${encodeURIComponent(patientId)}/relink`,
+      { method: "POST", body: JSON.stringify({ confirm: true }) },
+    );
   }
 
   clinicalProfile(patientId: string): Promise<ClinicalProfile> {

@@ -440,6 +440,7 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
     consentRevokedAt: null,
     deletionRequestedAt: null,
     purgeAfter: null,
+    dischargedAt: "2026-12-08T12:00:00Z",
     privacyContactEmail: null,
     privacyContactConfigured: false,
   };
@@ -475,6 +476,7 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
   });
   await client.login("maria@example.com", "secret-password");
   assert.equal((await client.privacyStatus()).privacyContactConfigured, false);
+  assert.equal((await client.privacyStatus()).dischargedAt, "2026-12-08T12:00:00Z");
   assert.equal(await (await client.exportData()).text(), '{"documents":[]}');
   assert.equal((await client.revokeConsent()).consentActive, false);
   await client.reconsent({ versao: "2026-12-08-v2", texto: "termo", hash: "hash-v2" });
@@ -483,6 +485,7 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
   assert.deepEqual(
     calls.slice(1).map((call) => `${call.method} ${call.url}`),
     [
+      "GET /api/me/privacy",
       "GET /api/me/privacy",
       "GET /api/me/dados",
       "POST /api/me/revogar-consentimento",

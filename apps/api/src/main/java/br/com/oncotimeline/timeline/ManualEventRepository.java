@@ -60,6 +60,7 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
   @Query("""
       select e from ManualEvent e join e.patient p
       where p.doctor.id = :doctorId
+        and p.dischargedAt is null
         and p.deletionRequestedAt is null
         and exists (
           select c.id from ConsentRecord c

@@ -80,8 +80,9 @@ export function DashboardScreen() {
       <ErrorNotice error={error} />
       {blockedPatients > 0 ? (
         <p className="notice" role="status">
-          {blockedPatients} paciente(s) listado(s) com acesso clínico bloqueado por
-          privacidade; os totais clínicos acima não incluem esses pacientes.
+          {blockedPatients} paciente(s) listado(s) sem acesso clínico ativo
+          (arquivado ou bloqueado por privacidade); os totais clínicos acima não
+          incluem esses pacientes.
         </p>
       ) : null}
 
@@ -147,7 +148,7 @@ export function DashboardScreen() {
         {loading && !data ? (
           <LoadingNotice label="Carregando pacientes…" />
         ) : (
-          <PatientCards patients={patients} />
+          <PatientCards patients={patients} onChanged={() => void load(appliedQuery)} />
         )}
       </section>
 

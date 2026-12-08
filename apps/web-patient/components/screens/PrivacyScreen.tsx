@@ -157,6 +157,11 @@ export function PrivacyScreen() {
         <h1>{t("titulo")}</h1>
         <p>{t("descricao")}</p>
         <p className="notice">{t("aviso")}</p>
+        {status?.dischargedAt ? (
+          <p className="notice" role="status">
+            {t("vinculoEncerrado")}
+          </p>
+        ) : null}
       </section>
       <ErrorNotice error={error} />
       {!status && !error ? <LoadingNotice /> : null}

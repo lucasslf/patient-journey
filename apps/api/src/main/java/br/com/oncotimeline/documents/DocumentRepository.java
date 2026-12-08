@@ -109,6 +109,7 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
   @Query("""
       select d from Document d join d.patient p
       where p.doctor.id = :doctorId
+        and p.dischargedAt is null
         and p.deletionRequestedAt is null
         and exists (
           select c.id from ConsentRecord c

@@ -180,7 +180,8 @@ public class PatientPrivacyService {
             patient.getCriadoEm(), patient.getAtualizadoEm()),
         new PrivacyDtos.LinkedDoctor(
             patient.getDoctor().getId(), patient.getDoctor().getNome(),
-            patient.getDoctor().getCrm(), patient.getDoctor().getCrmUf()),
+            patient.getDoctor().getCrm(), patient.getDoctor().getCrmUf(),
+            patient.getDischargedAt()),
         consents.stream().map(consent -> new PrivacyDtos.Consent(
             consent.getId(), consent.getVersaoTermo(), consent.getTextoHash(),
             consent.getConcedidoEm(), consent.getRevogadoEm())).toList(),
@@ -363,6 +364,7 @@ public class PatientPrivacyService {
         latest == null ? null : latest.getRevogadoEm(),
         patient.getDeletionRequestedAt(),
         patient.getPurgeAfter(),
+        patient.getDischargedAt(),
         configured ? privacyContactEmail : null,
         configured);
   }

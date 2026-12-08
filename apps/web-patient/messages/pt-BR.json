@@ -135,7 +135,8 @@
     "eventos": "Eventos",
     "registrosLinhaDoTempo": "Registros na linha do tempo",
     "verJornada": "Ver jornada",
-    "verPrivacidade": "Privacidade e meus dados"
+    "verPrivacidade": "Privacidade e meus dados",
+    "vinculoEncerrado": "O vínculo com seu médico foi encerrado. Sua conta e seus registros continuam disponíveis para você."
   },
   "jornada": {
     "descricao": "Sua jornada em fases: investigação, diagnóstico, estadiamento, tratamento e seguimento.",
@@ -237,6 +238,7 @@
     "senhaAlterar": "Alterar senha",
     "senhaAlterando": "Alterando…",
     "senhaAlterada": "Senha alterada. Outras sessões foram encerradas.",
-    "senhaInvalida": "A nova senha deve ter entre 12 e 72 caracteres, ser diferente da atual e conferir com a confirmação."
+    "senhaInvalida": "A nova senha deve ter entre 12 e 72 caracteres, ser diferente da atual e conferir com a confirmação.",
+    "vinculoEncerrado": "O vínculo com seu médico foi encerrado. Sua conta e seus registros continuam disponíveis para você."
   }
 }

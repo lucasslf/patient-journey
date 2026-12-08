@@ -4,6 +4,8 @@ import br.com.oncotimeline.documents.DocumentDtos;
 import br.com.oncotimeline.domain.SexoPaciente;
 import br.com.oncotimeline.timeline.ManualEvent;
 import br.com.oncotimeline.timeline.ManualEventType;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -41,7 +43,15 @@ public final class DoctorDtos {
       long activeAlertCount,
       Instant lastDocumentAt,
       Instant lastActivityAt,
-      Instant createdAt) {
+      Instant createdAt,
+      Instant dischargedAt) {
+  }
+
+  /** Explicit confirmation for discharge/relink; no free-text reason. */
+  public record LinkChangeRequest(
+      @NotNull(message = "Confirme a alteração do vínculo.")
+      @AssertTrue(message = "Confirme a alteração do vínculo.")
+      Boolean confirm) {
   }
 
   public record PatientList(

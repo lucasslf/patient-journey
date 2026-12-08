@@ -18,10 +18,10 @@ pacientes" ou "todos os médicos".
 
 | Endpoint | Papéis | Regra |
 |---|---|---|
-| `POST /auth/login` | público | Credenciais válidas; conta inativa → 401; origem exata da allowlist (CSRF); refresh só em cookie HttpOnly por papel |
+| `POST /auth/login` | público | Credenciais válidas; conta inativa → 401 genérico; origem exata (CSRF); refresh só em cookie HttpOnly; limitador compartilhado por identificador/IP (hash) → 429, fail-closed 503 |
 | `POST /auth/refresh` | público (cookie de refresh) | Cookie do papel em `X-Session-App` válido e não revogado; rotaciona; origem exata (CSRF) |
 | `POST /auth/logout` | público (cookie de refresh) | Idempotente; revoga o refresh do cookie e limpa o cookie; origem exata (CSRF) |
-| `POST /auth/password` | `medico`, `paciente` | Senha atual + nova 12–72 com confirmação; revoga todas as sessões e emite uma nova só para este navegador; limite de tentativas |
+| `POST /auth/password` | `medico`, `paciente` | Senha atual + nova 12–72 com confirmação; revoga todas as sessões e emite uma nova só para este navegador; limitador compartilhado por usuário/IP (hash) → 429, fail-closed 503 |
 | `POST /invites` | `medico` | Cria na conta do médico autenticado; 5 vagas → 409 |
 | `GET /invites` | `medico` | Só os convites do médico autenticado |
 | `GET /invites/{id}` | `medico` | 403 se o convite é de outro médico |
@@ -122,3 +122,18 @@ Regras transversais da Fase 6:
 - Exportação não inclui segredos, chaves S3, auditoria, alertas, relatórios,
   flags, complemento/comentário do médico, diagnóstico validado ou tratamento
   atual.
+
+## Regras por endpoint (Fase 6, fatia 4 — arquivamento e limitador)
+
+| Endpoint | Papéis | Regra |
+|---|---|---|
+| `POST /doctor/patients/{patientId}/discharge` | `medico` | Só paciente do próprio médico, confirmação explícita; libera vaga e encerra acesso clínico; idempotente; 409 se consentimento revogado/exclusão pedida antes (vaga segue até purga) |
+| `POST /doctor/patients/{patientId}/relink` | `medico` | Só o médico original, confirmação, vaga livre, consentimento ativo e sem exclusão; outro médico → 403 |
+
+- Paciente arquivado: placeholder mínimo na lista (sem contagens/alertas),
+  fora de busca/relatórios recentes/totais; perfil/documentos/eventos/
+  timeline/busca/relatórios/alertas do médico retornam 403.
+- Paciente arquivado mantém login, dados factuais, upload/extração sob
+  consentimento, exportação, revogação/reconsentimento e exclusão.
+- Limitador de auth é compartilhado no banco entre tasks da API, com
+  chaves hash de identificador/IP, limpeza limitada e fail-closed.

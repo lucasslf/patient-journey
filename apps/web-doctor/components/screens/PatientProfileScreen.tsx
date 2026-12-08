@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   doctorApi,
   type ClinicalProfile,
@@ -48,6 +49,7 @@ const EMPTY_SEARCH: ProfileSearchFilters = {
 };
 
 export function PatientProfileScreen({ patientId }: { patientId: string }) {
+  const router = useRouter();
   const [profile, setProfile] = useState<ClinicalProfile | null>(null);
   const [validatedDiagnosis, setValidatedDiagnosis] = useState("");
   const [currentTreatment, setCurrentTreatment] = useState("");
@@ -70,6 +72,8 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingEventId, setSavingEventId] = useState<string | null>(null);
   const [savingAlertId, setSavingAlertId] = useState<string | null>(null);
+  const [confirmDischarge, setConfirmDischarge] = useState(false);
+  const [discharging, setDischarging] = useState(false);
 
   const loadProfile = useCallback(async () => {
     const loaded = await doctorApi().clinicalProfile(patientId);
@@ -247,6 +251,19 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     }
   }
 
+  async function handleDischarge() {
+    if (!confirmDischarge) return;
+    setDischarging(true);
+    setError(null);
+    try {
+      await doctorApi().dischargePatient(patientId);
+      router.push(doctorRoutes.patients);
+    } catch (caught) {
+      setError(caught);
+      setDischarging(false);
+    }
+  }
+
   const eventById = new Map(events.map((event) => [event.id, event]));
 
   return (
@@ -322,6 +339,35 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
           </section>
 
           <TimelineReports patientId={patientId} />
+
+          <section className="card" aria-labelledby="discharge-title">
+            <h2 id="discharge-title">Arquivar paciente</h2>
+            <p className="muted">
+              Arquivar encerra seu acesso clínico imediatamente e libera uma das
+              5 vagas. Nenhum dado é apagado: a conta e os registros do paciente
+              permanecem, e você pode revincular depois se houver vaga e o
+              consentimento estiver ativo.
+            </p>
+            <div className="field">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmDischarge}
+                  onChange={(event) => setConfirmDischarge(event.target.checked)}
+                />{" "}
+                Confirmo que quero arquivar este paciente e encerrar meu acesso
+                clínico.
+              </label>
+            </div>
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={!confirmDischarge || discharging}
+              onClick={() => void handleDischarge()}
+            >
+              {discharging ? "Arquivando…" : "Arquivar paciente"}
+            </button>
+          </section>
 
           <div className="two-column">
             <section className="card" aria-labelledby="profile-data-title">

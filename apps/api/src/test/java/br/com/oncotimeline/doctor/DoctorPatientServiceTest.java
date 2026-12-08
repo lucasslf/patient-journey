@@ -2,6 +2,7 @@ package br.com.oncotimeline.doctor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -85,7 +86,7 @@ class DoctorPatientServiceTest {
     when(patientRepository.searchByDoctorId(eq(doctor.getId()), eq("maria"), any()))
         .thenReturn(new PageImpl<>(List.of(patient), PageRequest.of(0, 50), 1));
     stubCounts();
-    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(1L);
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(1L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(
         eq(doctor.getId()), eq(InviteStatus.PENDENTE), any())).thenReturn(2L);
 
@@ -220,7 +221,7 @@ class DoctorPatientServiceTest {
         .thenReturn(PatientAccessGuard.AccessStatus.CONSENT_REVOKED);
     when(patientRepository.searchByDoctorId(eq(doctor.getId()), eq(null), any()))
         .thenReturn(new PageImpl<>(List.of(patient), PageRequest.of(0, 50), 1));
-    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(1L);
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(1L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(
         eq(doctor.getId()), eq(InviteStatus.PENDENTE), any())).thenReturn(0L);
 
@@ -237,6 +238,91 @@ class DoctorPatientServiceTest {
     assertNull(summary.lastActivityAt());
     assertEquals(1, result.slots().occupied());
   }
+
+  @Test
+  void dischargeFreesSlotBlocksSummaryAndIsIdempotent() {
+    stubDoctor();
+    when(doctorRepository.findByIdForUpdate(doctor.getId())).thenReturn(Optional.of(doctor));
+    when(patientRepository.findByIdForUpdate(patient.getId())).thenReturn(Optional.of(patient));
+    when(patientAccessGuard.status(patient))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE)
+        .thenReturn(PatientAccessGuard.AccessStatus.DISCHARGED);
+
+    var summary = service.dischargePatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true));
+
+    assertEquals("discharged", summary.accessStatus());
+    assertNotNull(summary.dischargedAt());
+    assertNotNull(patient.getDischargedAt());
+    assertEquals(doctor, patient.getDischargedByDoctor());
+    assertEquals(0, summary.documentCount());
+    assertEquals(0, summary.activeAlertCount());
+    verify(patientRepository).saveAndFlush(patient);
+    verify(auditService).registrar(any(), eq(doctor.getUser().getId()),
+        eq("doctor_patient.discharged"), eq("patient"), eq(patient.getId().toString()),
+        eq(patient), any(), any());
+
+    var again = service.dischargePatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true));
+    assertEquals(summary.dischargedAt(), again.dischargedAt());
+  }
+
+  @Test
+  void dischargeAfterRevocationIsRefusedSoSlotStaysOccupied() {
+    stubDoctor();
+    when(doctorRepository.findByIdForUpdate(doctor.getId())).thenReturn(Optional.of(doctor));
+    when(patientRepository.findByIdForUpdate(patient.getId())).thenReturn(Optional.of(patient));
+    when(patientAccessGuard.status(patient))
+        .thenReturn(PatientAccessGuard.AccessStatus.CONSENT_REVOKED);
+
+    ApiException error = assertThrows(ApiException.class, () -> service.dischargePatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true)));
+    assertEquals(409, error.getStatus().value());
+    assertNull(patient.getDischargedAt());
+  }
+
+  @Test
+  void relinkRequiresConsentAndFreeSlotAndOtherDoctorCannotClaim() {
+    stubDoctor();
+    patient.setDischargedAt(Instant.now());
+    patient.setDischargedByDoctor(doctor);
+    when(doctorRepository.findByIdForUpdate(doctor.getId())).thenReturn(Optional.of(doctor));
+    when(patientRepository.findByIdForUpdate(patient.getId())).thenReturn(Optional.of(patient));
+    when(patientAccessGuard.hasProcessingConsent(patient)).thenReturn(false);
+    assertThrows(ApiException.class, () -> service.relinkPatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true)));
+    assertNotNull(patient.getDischargedAt());
+
+    when(patientAccessGuard.hasProcessingConsent(patient)).thenReturn(true);
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId()))
+        .thenReturn(5L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(
+        eq(doctor.getId()), eq(InviteStatus.PENDENTE), any())).thenReturn(0L);
+    ApiException full = assertThrows(ApiException.class, () -> service.relinkPatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true)));
+    assertEquals("limite_vagas", full.getCodigo());
+
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId()))
+        .thenReturn(4L);
+    when(patientAccessGuard.status(patient))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    stubCounts();
+    var relinked = service.relinkPatient(
+        doctor.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true));
+    assertEquals("active", relinked.accessStatus());
+    assertNull(patient.getDischargedAt());
+    assertNull(patient.getDischargedByDoctor());
+
+    // Another doctor cannot discharge/relink this patient.
+    Doctor other = doctor();
+    when(doctorRepository.findByUserId(other.getUser().getId()))
+        .thenReturn(Optional.of(other));
+    when(doctorRepository.findByIdForUpdate(other.getId())).thenReturn(Optional.of(other));
+    ApiException denied = assertThrows(ApiException.class, () -> service.dischargePatient(
+        other.getUser().getId(), patient.getId(), new DoctorDtos.LinkChangeRequest(true)));
+    assertEquals(403, denied.getStatus().value());
+  }
+
 
   private void stubDoctor() {
     when(doctorRepository.findByUserId(doctor.getUser().getId()))

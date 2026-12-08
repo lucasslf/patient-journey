@@ -51,7 +51,9 @@ class InviteServiceTest {
     Doctor doctor = doctor();
     when(doctorRepository.findByUserId(doctor.getUser().getId()))
         .thenReturn(Optional.of(doctor));
-    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(2L);
+    when(doctorRepository.findByIdForUpdate(doctor.getId()))
+        .thenReturn(Optional.of(doctor));
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(2L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
         .thenReturn(1L);
     // O save real (Hibernate) preenche o id na própria entidade; o mock
@@ -77,7 +79,9 @@ class InviteServiceTest {
     Doctor doctor = doctor();
     when(doctorRepository.findByUserId(doctor.getUser().getId()))
         .thenReturn(Optional.of(doctor));
-    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(3L);
+    when(doctorRepository.findByIdForUpdate(doctor.getId()))
+        .thenReturn(Optional.of(doctor));
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(3L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
         .thenReturn(2L);
 

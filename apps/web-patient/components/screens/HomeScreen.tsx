@@ -19,11 +19,15 @@ export function HomeScreen() {
   const t = useTranslations("inicio");
   const { user } = useAuth();
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [discharged, setDischarged] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     let cancelled = false;
     const api = patientApi();
+    api.me().then((profile) => {
+      if (!cancelled) setDischarged(profile.doctorLinkStatus === "discharged");
+    }).catch(() => undefined);
     Promise.all([
       api.listDocuments({ page: 0, size: 1 }),
       api.listDocuments({ status: "extracted", page: 0, size: 1 }),
@@ -56,6 +60,11 @@ export function HomeScreen() {
       <section className="hero card">
         <h1>{t("ola", { nome: user?.nome ?? "" })}</h1>
         <p>{t("descricao")}</p>
+        {discharged ? (
+          <p className="notice" role="status">
+            {t("vinculoEncerrado")}
+          </p>
+        ) : null}
         <div className="actions">
           <a className="button button-primary" href={patientRoutes.upload}>
             {t("adicionarDocumento")}

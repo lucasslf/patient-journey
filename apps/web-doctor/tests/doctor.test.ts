@@ -402,3 +402,36 @@ test("report create/update/export use doctor endpoints and blob auth", async () 
   assert.equal(await pdf.text(), "%PDF-test");
   assert.equal(calls.length, 4);
 });
+
+test("discharge and relink send explicit confirmation", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const api = new DoctorApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/auth/login")) {
+        return jsonResponse({
+          accessToken: "doctor-access",
+          tokenType: "Bearer",
+          expiraEm: "2999-01-01T00:00:00Z",
+          usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+        });
+      }
+      return jsonResponse({
+        id: "patient-1",
+        name: "Paciente",
+        accessStatus: String(url).endsWith("/discharge") ? "discharged" : "active",
+        dischargedAt: String(url).endsWith("/discharge") ? "2026-12-08T12:00:00Z" : null,
+      });
+    },
+  });
+  await api.login("d@example.com", "secret");
+  assert.equal((await api.dischargePatient("patient-1")).accessStatus, "discharged");
+  assert.equal((await api.relinkPatient("patient-1")).accessStatus, "active");
+  assert.deepEqual(calls.slice(1).map((call) => call.url), [
+    "/api/doctor/patients/patient-1/discharge",
+    "/api/doctor/patients/patient-1/relink",
+  ]);
+  assert.equal(calls[1].init?.body, JSON.stringify({ confirm: true }));
+  assert.equal(calls[2].init?.body, JSON.stringify({ confirm: true }));
+});

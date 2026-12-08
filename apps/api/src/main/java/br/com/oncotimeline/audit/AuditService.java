@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -41,6 +42,18 @@ public class AuditService {
     log.setMetadados(toJson(metadados));
     log.setResultado(resultado);
     auditLogRepository.save(log);
+  }
+
+  /**
+   * Audit that must survive the caller's rollback (failed login/password
+   * change throw after auditing). Metadata must stay secret/PHI-free.
+   */
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void registrarInNewTransaction(AtorTipo atorTipo, UUID atorId, String acao,
+      String resourceTipo, String resourceId, Patient patient,
+      Map<String, Object> metadados, AuditResultado resultado) {
+    registrar(atorTipo, atorId, acao, resourceTipo, resourceId, patient, metadados,
+        resultado);
   }
 
   @Transactional
