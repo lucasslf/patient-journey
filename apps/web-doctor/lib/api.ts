@@ -96,12 +96,15 @@ export interface SlotUsage {
   available: number;
 }
 
+export type PatientAccessStatus = "active" | "consent_revoked" | "deletion_requested";
+
 export interface PatientSummary {
   id: string;
   name: string;
-  ageYears: number;
-  sex: Sex;
-  city: string;
+  accessStatus: PatientAccessStatus;
+  ageYears: number | null;
+  sex: Sex | null;
+  city: string | null;
   informedDiagnosis: string | null;
   validatedDiagnosis: string | null;
   currentTreatment: string | null;
@@ -126,6 +129,7 @@ export interface PatientList {
 export interface ClinicalProfile {
   id: string;
   name: string;
+  accessStatus: PatientAccessStatus;
   dateOfBirth: string;
   ageYears: number;
   sex: Sex;

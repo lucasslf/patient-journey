@@ -248,6 +248,22 @@ export interface ConfirmExtractionRequest {
   labResults: LabResultInput[] | null;
 }
 
+export interface PrivacyStatus {
+  consentActive: boolean;
+  consentTermVersion: string | null;
+  consentGrantedAt: string | null;
+  consentRevokedAt: string | null;
+  deletionRequestedAt: string | null;
+  purgeAfter: string | null;
+  privacyContactEmail: string | null;
+  privacyContactConfigured: boolean;
+}
+
+export interface DeletionRequested {
+  deletionRequestedAt: string;
+  purgeAfter: string;
+}
+
 export interface ApiErrorDetail {
   campo: string;
   mensagem: string;
@@ -655,6 +671,80 @@ export class PatientApiClient {
     return this.request<TimelineList>(`/timeline?${buildTimelineQuery(params)}`, {
       method: "GET",
     });
+  }
+
+  privacyStatus(): Promise<PrivacyStatus> {
+    return this.request<PrivacyStatus>("/me/privacy", { method: "GET" });
+  }
+
+  exportData(): Promise<Blob> {
+    return this.requestBlob("/me/dados");
+  }
+
+  revokeConsent(): Promise<PrivacyStatus> {
+    return this.request<PrivacyStatus>("/me/revogar-consentimento", {
+      method: "POST",
+    });
+  }
+
+  reconsent(term: ConsentTerm): Promise<PrivacyStatus> {
+    return this.request<PrivacyStatus>("/me/consentimento", {
+      method: "POST",
+      body: JSON.stringify({
+        versaoTermo: term.versao,
+        textoHash: term.hash,
+        aceito: true,
+      }),
+    });
+  }
+
+  async deleteAccount(senha: string, confirmacao: string): Promise<DeletionRequested> {
+    const result = await this.request<DeletionRequested>("/me/conta", {
+      method: "DELETE",
+      body: JSON.stringify({ senha, confirmacao }),
+    });
+    this.clearSession();
+    return result;
+  }
+
+  private async requestBlob(path: string, retryAfterRefresh = true): Promise<Blob> {
+    await this.ensureSession();
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}${path}`, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${this.accessToken}`,
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(
+        0,
+        "network_error",
+        "Não foi possível conectar. Verifique sua internet e tente novamente.",
+      );
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      let body: unknown = null;
+      try {
+        body = text ? (JSON.parse(text) as unknown) : null;
+      } catch {
+        body = null;
+      }
+      const error = parseApiError(response.status, body);
+      if (retryAfterRefresh && error.status === 401) {
+        this.accessToken = null;
+        this.accessExpiresAt = 0;
+        await this.refreshSession();
+        return this.requestBlob(path, false);
+      }
+      throw error;
+    }
+    return response.blob();
   }
 
   private async request<T>(

@@ -15,6 +15,7 @@ import br.com.oncotimeline.domain.InviteStatus;
 import br.com.oncotimeline.domain.InviteTokenRepository;
 import br.com.oncotimeline.domain.Patient;
 import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.timeline.ManualEventRepository;
 import br.com.oncotimeline.timeline.ManualEventType;
 import java.text.Normalizer;
@@ -82,6 +83,7 @@ public class DoctorPatientService {
   private final DocumentRepository documentRepository;
   private final ManualEventRepository manualEventRepository;
   private final LabAlertService labAlertService;
+  private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
   private final int maxSlotsPerDoctor;
 
@@ -92,6 +94,7 @@ public class DoctorPatientService {
       DocumentRepository documentRepository,
       ManualEventRepository manualEventRepository,
       LabAlertService labAlertService,
+      PatientAccessGuard patientAccessGuard,
       AuditService auditService,
       @Value("${app.invites.max-slots-per-doctor:5}") int maxSlotsPerDoctor) {
     this.doctorRepository = doctorRepository;
@@ -100,6 +103,7 @@ public class DoctorPatientService {
     this.documentRepository = documentRepository;
     this.manualEventRepository = manualEventRepository;
     this.labAlertService = labAlertService;
+    this.patientAccessGuard = patientAccessGuard;
     this.auditService = auditService;
     this.maxSlotsPerDoctor = maxSlotsPerDoctor;
   }
@@ -226,10 +230,20 @@ public class DoctorPatientService {
   }
 
   private DoctorDtos.PatientSummary summary(Patient patient) {
+    PatientAccessGuard.AccessStatus accessStatus = patientAccessGuard.status(patient);
+    if (accessStatus != PatientAccessGuard.AccessStatus.ACTIVE) {
+      // Minimal placeholder: identity + privacy state + occupied slot only.
+      // No demographics, diagnosis, treatment, counts, alerts, or activity.
+      return new DoctorDtos.PatientSummary(
+          patient.getId(), patient.getNome(), accessStatus.name().toLowerCase(),
+          null, null, null, null, null, null,
+          0, 0, 0, 0, 0, null, null, patient.getCriadoEm());
+    }
     Counts counts = counts(patient);
     return new DoctorDtos.PatientSummary(
         patient.getId(),
         patient.getNome(),
+        "active",
         ageYears(patient),
         patient.getSexo(),
         patient.getCidade(),
@@ -251,6 +265,7 @@ public class DoctorPatientService {
     return new DoctorDtos.ClinicalProfile(
         patient.getId(),
         patient.getNome(),
+        "active",
         patient.getDataNascimento(),
         ageYears(patient),
         patient.getSexo(),
@@ -398,6 +413,7 @@ public class DoctorPatientService {
       throw new ApiException(HttpStatus.FORBIDDEN, "access_denied",
           "Você não tem acesso a este recurso.");
     }
+    patientAccessGuard.requireDoctorAccess(patient);
     return patient;
   }
 }

@@ -72,6 +72,9 @@ export function HomeScreen() {
           <a className="button" href={patientRoutes.library}>
             {t("verBiblioteca")}
           </a>
+          <a className="button" href={patientRoutes.privacy}>
+            {t("verPrivacidade")}
+          </a>
         </div>
       </section>
       <ErrorNotice error={error} />

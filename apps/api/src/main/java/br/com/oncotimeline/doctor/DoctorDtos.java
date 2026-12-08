@@ -27,7 +27,8 @@ public final class DoctorDtos {
   public record PatientSummary(
       UUID id,
       String name,
-      int ageYears,
+      String accessStatus,
+      Integer ageYears,
       SexoPaciente sex,
       String city,
       String informedDiagnosis,
@@ -54,6 +55,7 @@ public final class DoctorDtos {
   public record ClinicalProfile(
       UUID id,
       String name,
+      String accessStatus,
       LocalDate dateOfBirth,
       int ageYears,
       SexoPaciente sex,

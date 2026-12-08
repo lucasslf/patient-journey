@@ -9,9 +9,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentCategory;
@@ -50,6 +52,8 @@ class TimelineServiceTest {
   @Mock
   private DoctorRepository doctorRepository;
   @Mock
+  private PatientAccessGuard patientAccessGuard;
+  @Mock
   private AuditService auditService;
 
   private TimelineService service;
@@ -59,9 +63,12 @@ class TimelineServiceTest {
 
   @BeforeEach
   void setup() {
+    lenient().when(patientAccessGuard.status(any()))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
     service = new TimelineService(
         manualEventRepository, documentRepository, patientRepository,
-        doctorRepository, auditService);
+        doctorRepository, patientAccessGuard, auditService);
     doctor = doctor();
     patient = patient(doctor);
     event = event(patient, ManualEventType.CHEMOTHERAPY, LocalDate.of(2026, 5, 10));

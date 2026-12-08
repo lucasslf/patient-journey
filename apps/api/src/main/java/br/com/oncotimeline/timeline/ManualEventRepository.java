@@ -46,6 +46,8 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
 
   long countByPatientId(UUID patientId);
 
+  void deleteByPatientId(UUID patientId);
+
   long countByPatientIdAndDoctorComplementIsNull(UUID patientId);
 
   Optional<ManualEvent> findFirstByPatientIdOrderByUpdatedAtDescIdDesc(UUID patientId);
@@ -58,6 +60,10 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
   @Query("""
       select e from ManualEvent e join e.patient p
       where p.doctor.id = :doctorId
+        and p.deletionRequestedAt is null
+        and exists (
+          select c.id from ConsentRecord c
+          where c.patient = p and c.revogadoEm is null)
         and (:patientId is null or p.id = :patientId)
         and (:eventType is null or cast(e.eventType as string) = :eventType)
         and (cast(:fromDate as date) is null or e.eventDate >= :fromDate)

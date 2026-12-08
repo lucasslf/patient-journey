@@ -305,3 +305,55 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   (1024 MiB + `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0`, task definition
   revisão 10) foi codificada no Terraform para o próximo deploy não reverter
   staging, e o deploy de staging agora aguarda `/api/health`.
+
+## Fase 6, fatia 1 — hardening LGPD do piloto (2026-12-08)
+
+- **Exportação/portabilidade do paciente:** `GET /me/dados` (papel paciente)
+  baixa JSON `no-store`, nome sem PHI, com conta/perfil, consentimentos
+  (versão/hash/timestamps), médico vinculado mínimo, metadados e dados
+  objetivos de documentos, resultados laboratoriais, eventos manuais,
+  timeline factual e links pré-assinados curtos para originais enviados.
+  Limites explícitos (1000 documentos, 1000 eventos, 10000 resultados)
+  retornam 422 em vez de truncar. Auditoria guarda só contagens.
+- **Cegueira do paciente preservada:** exportação/UI/payloads do paciente não
+  têm interpretação, conclusão, insight, alerta, comentário/complemento do
+  médico, relatório, flags de relevância/relatório, diagnóstico validado nem
+  tratamento atual. JSON objetivo é sanitizado recursivamente como defesa em
+  profundidade. **Revisão jurídica precisa confirmar o escopo LGPD de
+  acesso/exportação de material autorado pelo médico antes do piloto; esta
+  fatia não muda silenciosamente a regra de produto.**
+- **Revogação provisória:** `POST /me/revogar-consentimento` é idempotente e
+  auditado. Revogar bloqueia novos uploads, conclusão/enfileiramento,
+  confirmação de extração e processamento no worker, além de todo acesso
+  clínico do médico (perfil, documentos, eventos, timeline, busca, relatórios
+  e alertas). Registros e auditoria são preservados; paciente mantém
+  exportação, seus próprios registros e pedido de exclusão. Na lista do
+  médico resta placeholder mínimo (nome, estado de privacidade, data do
+  vínculo) e a vaga continua ocupada. Reconsentimento explícito ao termo
+  vigente restaura acesso/processamento e reenfileira documentos
+  `RECEIVED`/`QUEUED`/`PROCESSING` após o commit.
+- **Exclusão e purga:** `DELETE /me/conta` exige senha atual e confirmação
+  `EXCLUIR MINHA CONTA`, grava `deletion_requested_at`/`purge_after` (+30
+  dias), desativa o usuário, revoga refresh tokens e bloqueia access tokens
+  já emitidos pela checagem de usuário ativo. Médico perde acesso clínico;
+  vaga continua ocupada até a purga remover a linha do paciente. Job diário
+  idempotente com lease apaga todas as versões/delete markers S3 dos
+  originais e depois alertas, relatórios, resultados, documentos, eventos,
+  consentimentos, convites aceitos, paciente e usuário. `audit_log` permanece
+  append-only minimizado, com `patient_id` anulado por FK; evento de purga
+  guarda só contagens. Retenção legal/auditoria ainda exige confirmação
+  jurídica.
+- **Termo e canal de privacidade:** novo rascunho `2026-12-08-v2`, marcado
+  pendente de revisão jurídica, cobre leitura por IA/Bedrock, perfil global
+  e possível transferência internacional de inferência, revogação e exclusão.
+  Não é texto aprovado. Domínio/caixa de privacidade ainda não foram
+  escolhidos: `PRIVACY_CONTACT_EMAIL` é configurável, vazio significa “não
+  publicado” na UI e continua bloqueador pré-piloto. Nenhum e-mail fictício é
+  publicado. Advogado precisa decidir se pacientes antigos devem reconsentir
+  à v2 antes do piloto/continuação do processamento.
+- **Operação/métricas:** `docs/incident-runbook.md` cobre detecção,
+  contenção, evidências, severidade, decisão ANPD/titulares, registro de
+  incidentes por 5 anos, fronteira staging/produção, rollback/health check e
+  lição OOM/CPU. `docs/pilot-metrics.md` define consultas agregadas sem PHI
+  para PRD §10; alerta verdadeiro positivo exige adjudicação médica e tempo
+  até timeline útil é proxy explícito, não prova de utilidade.

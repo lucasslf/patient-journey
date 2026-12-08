@@ -10,11 +10,11 @@ import org.springframework.core.io.ClassPathResource;
 class TermoConsentimentoServiceTest {
 
   private final TermoConsentimentoService termo = new TermoConsentimentoService(
-      new ClassPathResource("termo-consentimento/2026-11-30-v1.txt"));
+      new ClassPathResource("termo-consentimento/2026-12-08-v2.txt"));
 
   @Test
   void termoCarregaComVersaoEHashConsistentes() {
-    assertEquals("2026-11-30-v1", termo.getVersao());
+    assertEquals("2026-12-08-v2", termo.getVersao());
     assertTrue(termo.getTexto().contains("LGPD"));
     assertEquals(64, termo.getHash().length());
     // O hash é o SHA-256 do texto exato exibido ao paciente.

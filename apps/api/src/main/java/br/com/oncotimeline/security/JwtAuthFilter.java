@@ -1,5 +1,6 @@
 package br.com.oncotimeline.security;
 
+import br.com.oncotimeline.domain.UserRepository;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,9 +22,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
   private final JwtService jwtService;
+  private final UserRepository userRepository;
 
-  public JwtAuthFilter(JwtService jwtService) {
+  public JwtAuthFilter(JwtService jwtService, UserRepository userRepository) {
     this.jwtService = jwtService;
+    this.userRepository = userRepository;
   }
 
   @Override
@@ -38,9 +41,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             jwtService.extractUserId(claims),
             jwtService.extractPapel(claims),
             jwtService.extractPatientId(claims));
-        var authentication = new UsernamePasswordAuthenticationToken(
-            principal, null, principal.getAuthorities());
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        // Deletion request deactivates the user. Checking the account here
+        // revokes already-issued access tokens immediately instead of
+        // letting them live until JWT expiry.
+        boolean active = userRepository.findById(principal.getUserId())
+            .map(user -> user.isAtivo() && user.getPapel() == principal.getPapel())
+            .orElse(false);
+        if (active) {
+          var authentication = new UsernamePasswordAuthenticationToken(
+              principal, null, principal.getAuthorities());
+          SecurityContextHolder.getContext().setAuthentication(authentication);
+        } else {
+          SecurityContextHolder.clearContext();
+        }
       } catch (Exception e) {
         // Token inválido ou expirado: segue anônimo; o endpoint decide (401).
         SecurityContextHolder.clearContext();

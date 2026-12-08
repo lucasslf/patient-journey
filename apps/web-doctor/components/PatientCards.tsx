@@ -17,7 +17,20 @@ export function PatientCards({ patients }: { patients: PatientSummary[] }) {
   }
   return (
     <div className="patient-grid">
-      {patients.map((patient) => (
+      {patients.map((patient) =>
+        patient.accessStatus !== "active" ? (
+          <article className="card patient-card" key={patient.id}>
+            <h2>{patient.name}</h2>
+            <p className="notice" role="status">
+              {patient.accessStatus === "deletion_requested"
+                ? "Exclusão de conta solicitada. O acesso clínico está bloqueado e a vaga permanece ocupada até a purga."
+                : "Consentimento revogado. O acesso clínico está bloqueado e a vaga permanece ocupada."}
+            </p>
+            <p className="muted small">
+              Vínculo criado em {formatDateTime(patient.createdAt)}
+            </p>
+          </article>
+        ) : (
         <article className="card patient-card" key={patient.id}>
           <div className="card-heading">
             <div>
@@ -26,7 +39,7 @@ export function PatientCards({ patients }: { patients: PatientSummary[] }) {
                 <LabAlertBadge activeAlertCount={patient.activeAlertCount} />
               </h2>
               <p className="muted">
-                {patient.ageYears} anos · {SEX_LABELS[patient.sex]} · {patient.city}
+                {patient.ageYears ?? "—"} anos · {patient.sex ? SEX_LABELS[patient.sex] : "—"} · {patient.city ?? "—"}
               </p>
             </div>
             {patient.awaitingOptionalCheckCount > 0 ? (
@@ -62,7 +75,8 @@ export function PatientCards({ patients }: { patients: PatientSummary[] }) {
             Abrir perfil clínico
           </Link>
         </article>
-      ))}
+        ),
+      )}
     </div>
   );
 }

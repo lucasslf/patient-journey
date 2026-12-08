@@ -30,4 +30,6 @@ public interface LabAlertRepository extends JpaRepository<LabAlert, UUID> {
   long countByPatientIdAndStatus(UUID patientId, LabAlertStatus status);
 
   long countByDocumentIdAndStatus(UUID documentId, LabAlertStatus status);
+
+  void deleteByPatientId(UUID patientId);
 }

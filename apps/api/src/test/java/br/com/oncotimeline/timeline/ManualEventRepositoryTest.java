@@ -7,6 +7,8 @@ import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentCategory;
 import br.com.oncotimeline.documents.DocumentRepository;
 import br.com.oncotimeline.documents.DocumentStatus;
+import br.com.oncotimeline.domain.ConsentRecord;
+import br.com.oncotimeline.domain.ConsentRecordRepository;
 import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.PapelUsuario;
@@ -44,6 +46,8 @@ class ManualEventRepositoryTest {
   private ManualEventRepository manualEventRepository;
   @Autowired
   private DocumentRepository documentRepository;
+  @Autowired
+  private ConsentRecordRepository consentRecordRepository;
 
   @Test
   void timelineQueriesFilterPeriodAndExcludePendingOrUndatedDocuments() {
@@ -202,6 +206,13 @@ class ManualEventRepositoryTest {
     patient.setSexo(SexoPaciente.FEMININO);
     patient.setTelefone("(71) 99999-0000");
     patient.setCidade("Salvador");
-    return patientRepository.save(patient);
+    Patient saved = patientRepository.save(patient);
+    ConsentRecord consent = new ConsentRecord();
+    consent.setPatient(saved);
+    consent.setVersaoTermo("2026-12-08-v2");
+    consent.setTextoHash("hash");
+    consent.setConcedidoEm(Instant.now());
+    consentRecordRepository.save(consent);
+    return saved;
   }
 }

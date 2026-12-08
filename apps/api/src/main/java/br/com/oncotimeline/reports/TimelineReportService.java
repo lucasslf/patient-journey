@@ -13,6 +13,7 @@ import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.Patient;
 import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.timeline.ManualEvent;
 import br.com.oncotimeline.timeline.ManualEventRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -53,6 +54,7 @@ public class TimelineReportService {
   private final TimelineReportGenerator generator;
   private final TimelineImageRenderer imageRenderer;
   private final TimelinePdfRenderer pdfRenderer;
+  private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
   private final ObjectMapper objectMapper;
 
@@ -66,6 +68,7 @@ public class TimelineReportService {
       TimelineReportGenerator generator,
       TimelineImageRenderer imageRenderer,
       TimelinePdfRenderer pdfRenderer,
+      PatientAccessGuard patientAccessGuard,
       AuditService auditService,
       ObjectMapper objectMapper) {
     this.doctorRepository = doctorRepository;
@@ -77,6 +80,7 @@ public class TimelineReportService {
     this.generator = generator;
     this.imageRenderer = imageRenderer;
     this.pdfRenderer = pdfRenderer;
+    this.patientAccessGuard = patientAccessGuard;
     this.auditService = auditService;
     this.objectMapper = objectMapper;
   }
@@ -140,9 +144,10 @@ public class TimelineReportService {
   public TimelineReportDtos.ReportList listRecent(UUID doctorUserId) {
     Doctor doctor = findDoctor(doctorUserId);
     List<TimelineReportDtos.ReportSummary> reports = reportRepository
-        .findByDoctorIdOrderByCreatedAtDescIdDesc(doctor.getId(), PageRequest.of(0, 20))
+        .findRecentAccessibleByDoctorId(doctor.getId(), PageRequest.of(0, 20))
         .stream().map(TimelineReportDtos.ReportSummary::of).toList();
-    return new TimelineReportDtos.ReportList(reports, reportRepository.countByDoctorId(doctor.getId()));
+    return new TimelineReportDtos.ReportList(
+        reports, reportRepository.countAccessibleByDoctorId(doctor.getId()));
   }
 
   @Transactional(readOnly = true)
@@ -252,9 +257,11 @@ public class TimelineReportService {
 
   private TimelineReport findReport(UUID doctorUserId, UUID reportId) {
     Doctor doctor = findDoctor(doctorUserId);
-    return reportRepository.findByIdAndDoctorId(reportId, doctor.getId())
+    TimelineReport report = reportRepository.findByIdAndDoctorId(reportId, doctor.getId())
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "report_not_found",
             "Relatório não encontrado."));
+    patientAccessGuard.requireDoctorAccess(report.getPatient());
+    return report;
   }
 
   private Patient findLinkedPatient(Doctor doctor, UUID patientId) {
@@ -264,6 +271,7 @@ public class TimelineReportService {
     if (!patient.getDoctor().getId().equals(doctor.getId())) {
       throw ApiException.acessoNegado();
     }
+    patientAccessGuard.requireDoctorAccess(patient);
     return patient;
   }
 

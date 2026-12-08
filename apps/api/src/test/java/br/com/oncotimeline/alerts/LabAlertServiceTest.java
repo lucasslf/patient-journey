@@ -7,9 +7,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentCategory;
@@ -47,6 +49,8 @@ class LabAlertServiceTest {
   @Mock
   private PatientRepository patientRepository;
   @Mock
+  private PatientAccessGuard patientAccessGuard;
+  @Mock
   private AuditService auditService;
 
   private LabAlertService service;
@@ -56,9 +60,12 @@ class LabAlertServiceTest {
 
   @BeforeEach
   void setup() {
+    lenient().when(patientAccessGuard.status(any()))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
     service = new LabAlertService(
         labAlertRepository, labResultRepository, doctorRepository, patientRepository,
-        auditService);
+        patientAccessGuard, auditService);
     doctor = doctor();
     patient = patient(doctor);
     document = document(patient);

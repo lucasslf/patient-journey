@@ -49,3 +49,8 @@ app:
     upload-ttl-minutes: 10
     download-ttl-minutes: 5
     max-size-bytes: 26214400
+  privacy:
+    # No domain/privacy mailbox has been chosen. Leave empty until a real
+    # monitored channel exists; the patient UI then says it is not published
+    # yet instead of inventing an address. Pre-pilot blocker.
+    contact-email: ${PRIVACY_CONTACT_EMAIL:}

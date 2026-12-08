@@ -7,10 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentCategory;
@@ -57,6 +59,8 @@ class DoctorPatientServiceTest {
   @Mock
   private LabAlertService labAlertService;
   @Mock
+  private PatientAccessGuard patientAccessGuard;
+  @Mock
   private AuditService auditService;
 
   private DoctorPatientService service;
@@ -65,9 +69,12 @@ class DoctorPatientServiceTest {
 
   @BeforeEach
   void setup() {
+    lenient().when(patientAccessGuard.status(any()))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
     service = new DoctorPatientService(
         doctorRepository, patientRepository, inviteTokenRepository, documentRepository,
-        manualEventRepository, labAlertService, auditService, 5);
+        manualEventRepository, labAlertService, patientAccessGuard, auditService, 5);
     doctor = doctor();
     patient = patient(doctor);
   }
@@ -204,6 +211,31 @@ class DoctorPatientServiceTest {
         LocalDate.of(2026, 5, 1), LocalDate.of(2026, 4, 1), 0, 50));
     assertThrows(ApiException.class, () ->
         service.listPatients(doctor.getUser().getId(), null, 1001, 50));
+  }
+
+  @Test
+  void revokedPatientIsMinimalPlaceholderAndStillOccupiesSlot() {
+    stubDoctor();
+    when(patientAccessGuard.status(patient))
+        .thenReturn(PatientAccessGuard.AccessStatus.CONSENT_REVOKED);
+    when(patientRepository.searchByDoctorId(eq(doctor.getId()), eq(null), any()))
+        .thenReturn(new PageImpl<>(List.of(patient), PageRequest.of(0, 50), 1));
+    when(patientRepository.countByDoctorId(doctor.getId())).thenReturn(1L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(
+        eq(doctor.getId()), eq(InviteStatus.PENDENTE), any())).thenReturn(0L);
+
+    var result = service.listPatients(doctor.getUser().getId(), null, 0, 50);
+    var summary = result.patients().get(0);
+
+    assertEquals("consent_revoked", summary.accessStatus());
+    assertNull(summary.ageYears());
+    assertNull(summary.sex());
+    assertNull(summary.city());
+    assertNull(summary.informedDiagnosis());
+    assertEquals(0, summary.documentCount());
+    assertEquals(0, summary.activeAlertCount());
+    assertNull(summary.lastActivityAt());
+    assertEquals(1, result.slots().occupied());
   }
 
   private void stubDoctor() {

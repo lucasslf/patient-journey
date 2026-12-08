@@ -76,6 +76,19 @@ class ExtractionServiceTest {
   }
 
   @Test
+  void revokedConsentDoesNotCallModelOrFailDocument() {
+    store.claim = DocumentStore.Claim.of(DocumentStore.ClaimOutcome.BLOCKED_BY_PRIVACY);
+    extractor = parts -> {
+      throw new AssertionError("model must not be called after consent revocation");
+    };
+
+    service().process(DOCUMENT_ID, 1);
+
+    assertNull(store.completed);
+    assertNull(store.failureMessage);
+  }
+
+  @Test
   void heicDocumentFailsTerminallyWithoutModelCall() {
     store.claim = new DocumentStore.Claim(
         DocumentStore.ClaimOutcome.CLAIMED, document("image/heic", 4));

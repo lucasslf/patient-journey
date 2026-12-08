@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentCategory;
@@ -53,6 +55,7 @@ class TimelineReportServiceTest {
   @Mock private ManualEventRepository manualEventRepository;
   @Mock private LabResultRepository labResultRepository;
   @Mock private TimelineReportRepository reportRepository;
+  @Mock private PatientAccessGuard patientAccessGuard;
   @Mock private AuditService auditService;
 
   private TimelineReportService service;
@@ -61,12 +64,15 @@ class TimelineReportServiceTest {
 
   @BeforeEach
   void setup() {
+    lenient().when(patientAccessGuard.status(any()))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
     ObjectMapper objectMapper = new ObjectMapper();
     objectMapper.findAndRegisterModules();
     service = new TimelineReportService(
         doctorRepository, patientRepository, documentRepository, manualEventRepository,
         labResultRepository, reportRepository, new TimelineReportGenerator(objectMapper),
-        new TimelineImageRenderer(), new TimelinePdfRenderer(), auditService, objectMapper);
+        new TimelineImageRenderer(), new TimelinePdfRenderer(), patientAccessGuard, auditService, objectMapper);
     doctor = doctor();
     patient = patient(doctor);
   }

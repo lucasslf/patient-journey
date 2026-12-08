@@ -77,7 +77,8 @@ public class AuthService {
         .findByTokenHash(CryptoUtils.sha256Hex(refreshToken))
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "sessao_invalida",
             "Sessão inválida ou expirada. Faça login novamente."));
-    if (stored.getRevogadoEm() != null || stored.getExpiraEm().isBefore(Instant.now())) {
+    if (stored.getRevogadoEm() != null || stored.getExpiraEm().isBefore(Instant.now())
+        || !stored.getUser().isAtivo()) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "sessao_invalida",
           "Sessão inválida ou expirada. Faça login novamente.");
     }

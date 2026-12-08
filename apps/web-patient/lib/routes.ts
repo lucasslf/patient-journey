@@ -10,6 +10,7 @@ export const patientRoutes = {
   timeline: "/pt-BR/timeline.html",
   journey: "/pt-BR/jornada.html",
   event: "/pt-BR/eventos/novo.html",
+  privacy: "/pt-BR/privacidade.html",
   documentDetail: (documentId: string) =>
     `/pt-BR/documentos/detalhe.html?id=${encodeURIComponent(documentId)}`,
 } as const;

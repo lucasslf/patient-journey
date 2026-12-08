@@ -8,6 +8,7 @@ import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.Patient;
 import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,6 +66,7 @@ public class DocumentService {
   private final ExtractionQueue extractionQueue;
   private final LabResultNormalizer labResultNormalizer;
   private final LabAlertService labAlertService;
+  private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
   private final DocumentProperties properties;
   private final ObjectMapper objectMapper;
@@ -79,6 +81,7 @@ public class DocumentService {
       ExtractionQueue extractionQueue,
       LabResultNormalizer labResultNormalizer,
       LabAlertService labAlertService,
+      PatientAccessGuard patientAccessGuard,
       AuditService auditService,
       DocumentProperties properties,
       ObjectMapper objectMapper,
@@ -91,6 +94,7 @@ public class DocumentService {
     this.extractionQueue = extractionQueue;
     this.labResultNormalizer = labResultNormalizer;
     this.labAlertService = labAlertService;
+    this.patientAccessGuard = patientAccessGuard;
     this.auditService = auditService;
     this.properties = properties;
     this.objectMapper = objectMapper;
@@ -101,6 +105,7 @@ public class DocumentService {
   public DocumentDtos.UploadCreated createUpload(
       UUID patientUserId, DocumentDtos.CreateUploadRequest request) {
     Patient patient = findPatient(patientUserId);
+    patientAccessGuard.requireProcessingConsent(patient);
     String filename = sanitizeFilename(request.filename());
     String contentType = normalizeContentType(request.contentType());
     String extension = validateUpload(filename, contentType, request.sizeBytes());
@@ -135,6 +140,7 @@ public class DocumentService {
   @Transactional
   public DocumentDtos.UploadUrl refreshUploadUrl(UUID patientUserId, UUID documentId) {
     Patient patient = findPatient(patientUserId);
+    patientAccessGuard.requireProcessingConsent(patient);
     Document document = findPatientDocument(patient, documentId);
     if (document.getStatus() != DocumentStatus.PENDING_UPLOAD) {
       throw conflict("upload_not_pending", "Este documento não está aguardando upload.");
@@ -167,6 +173,7 @@ public class DocumentService {
       throw new ApiException(HttpStatus.GONE, "upload_expired",
           "O prazo para enviar este arquivo expirou. Inicie um novo upload.");
     }
+    patientAccessGuard.requireProcessingConsent(patient);
     if (document.getStatus() == DocumentStatus.PENDING_UPLOAD) {
       verifyUploadedObject(patientUserId, document);
       document = findPatientDocument(patient, documentId);
@@ -174,6 +181,7 @@ public class DocumentService {
     if (document.getStatus() != DocumentStatus.RECEIVED) {
       throw conflict("upload_not_completable", "Este upload não pode ser concluído agora.");
     }
+    patientAccessGuard.requireProcessingConsent(patient);
 
     UUID claimToken = UUID.randomUUID();
     Instant now = Instant.now();
@@ -247,6 +255,7 @@ public class DocumentService {
   public DocumentDtos.PatientDocument confirmExtraction(
       UUID patientUserId, UUID documentId, DocumentDtos.ConfirmExtractionRequest request) {
     Patient patient = findPatient(patientUserId);
+    patientAccessGuard.requireProcessingConsent(patient);
     Document document = findPatientDocument(patient, documentId);
     requireExtracted(document);
 
@@ -275,7 +284,7 @@ public class DocumentService {
     documentRepository.save(document);
     labAlertService.reconcileDocument(document, AtorTipo.PACIENTE, patientUserId);
     audit(AtorTipo.PACIENTE, patientUserId, "document.extraction_confirmed", document,
-        Map.of("changedFields", changed));
+        Map.of("changedFields", changed, "clinicalDataChanged", clinicalDataChanged));
     return patientDocument(document);
   }
 
@@ -337,6 +346,8 @@ public class DocumentService {
         ? null
         : normalizeLabs(request.labResults(),
             request.documentDate() != null ? request.documentDate() : document.getDocumentDate());
+    boolean clinicalDataChanged = objectiveDataChanged(document, request.objectiveData())
+        || labResultsChanged(document, normalizedLabs);
     List<String> changed = applyMetadata(
         document, request.title(), request.category(), request.documentDate());
     if (request.objectiveData() != null) {
@@ -357,7 +368,7 @@ public class DocumentService {
     documentRepository.save(document);
     labAlertService.reconcileDocument(document, AtorTipo.MEDICO, doctorUserId);
     audit(AtorTipo.MEDICO, doctorUserId, "document.doctor_validated", document,
-        Map.of("changedFields", changed));
+        Map.of("changedFields", changed, "clinicalDataChanged", clinicalDataChanged));
     return doctorDocument(document);
   }
 
@@ -757,6 +768,7 @@ public class DocumentService {
     if (!patient.getDoctor().getId().equals(doctor.getId())) {
       throw accessDenied();
     }
+    patientAccessGuard.requireDoctorAccess(patient);
   }
 
   private void audit(

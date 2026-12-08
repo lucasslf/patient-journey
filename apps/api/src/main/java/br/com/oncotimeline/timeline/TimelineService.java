@@ -10,6 +10,7 @@ import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.Patient;
 import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ public class TimelineService {
   private final DocumentRepository documentRepository;
   private final PatientRepository patientRepository;
   private final DoctorRepository doctorRepository;
+  private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
 
   public TimelineService(
@@ -48,11 +50,13 @@ public class TimelineService {
       DocumentRepository documentRepository,
       PatientRepository patientRepository,
       DoctorRepository doctorRepository,
+      PatientAccessGuard patientAccessGuard,
       AuditService auditService) {
     this.manualEventRepository = manualEventRepository;
     this.documentRepository = documentRepository;
     this.patientRepository = patientRepository;
     this.doctorRepository = doctorRepository;
+    this.patientAccessGuard = patientAccessGuard;
     this.auditService = auditService;
   }
 
@@ -337,6 +341,7 @@ public class TimelineService {
     if (!patient.getDoctor().getId().equals(doctor.getId())) {
       throw accessDenied();
     }
+    patientAccessGuard.requireDoctorAccess(patient);
   }
 
   private void audit(
