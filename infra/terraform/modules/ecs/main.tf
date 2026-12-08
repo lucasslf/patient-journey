@@ -274,10 +274,10 @@ resource "aws_ecs_task_definition" "api" {
   # parsed repository JPQL at startup (CPU alarm followed). 1024 MiB plus
   # MaxRAMPercentage below was applied directly to staging first (task
   # definition revision 10); this codifies that live mitigation.
-  cpu                      = 256
-  memory                   = 1024
-  execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.api_task.arn
+  cpu                = 256
+  memory             = 1024
+  execution_role_arn = aws_iam_role.execution.arn
+  task_role_arn      = aws_iam_role.api_task.arn
 
   container_definitions = jsonencode([{
     name      = "api"
