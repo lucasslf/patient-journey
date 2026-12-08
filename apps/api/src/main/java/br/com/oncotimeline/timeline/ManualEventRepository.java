@@ -71,16 +71,16 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
         and (cast(:toDate as date) is null or e.eventDate <= :toDate)
         and (cast(:query as string) is null
              or lower(coalesce(e.title, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(e.doctorComplement, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
-             or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
+             or lower(p.nome) like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.diagnosticoInformado, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.diagnosticoValidado, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.tratamentoAtual, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or (:hasTreatmentEventTypes = true
                  and cast(e.eventType as string) in (:treatmentEventTypes)))
       order by e.eventDate desc, e.createdAt desc, e.id asc

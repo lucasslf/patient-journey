@@ -54,19 +54,19 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
       select p from Patient p
       where p.doctor.id = :doctorId
         and (cast(:query as string) is null
-             or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(p.nome) like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or (p.dischargedAt is null
                  and p.deletionRequestedAt is null
                  and exists (
                    select c.id from ConsentRecord c
                    where c.patient = p and c.revogadoEm is null)
-                 and (lower(p.cidade) like lower(concat('%', :query, '%')) escape '\\'
+                 and (lower(p.cidade) like lower(concat('%', cast(:query as string), '%')) escape '\\'
                       or lower(coalesce(p.diagnosticoInformado, ''))
-                           like lower(concat('%', :query, '%')) escape '\\'
+                           like lower(concat('%', cast(:query as string), '%')) escape '\\'
                       or lower(coalesce(p.diagnosticoValidado, ''))
-                           like lower(concat('%', :query, '%')) escape '\\'
+                           like lower(concat('%', cast(:query as string), '%')) escape '\\'
                       or lower(coalesce(p.tratamentoAtual, ''))
-                           like lower(concat('%', :query, '%')) escape '\\')))
+                           like lower(concat('%', cast(:query as string), '%')) escape '\\')))
       order by lower(p.nome) asc, p.id asc
       """)
   Page<Patient> searchByDoctorId(

@@ -24,8 +24,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
         and (cast(:fromDate as date) is null or d.documentDate >= :fromDate)
         and (cast(:toDate as date) is null or d.documentDate <= :toDate)
         and (cast(:query as string) is null
-             or lower(d.title) like lower(concat('%', :query, '%')) escape '\\'
-             or lower(d.originalFilename) like lower(concat('%', :query, '%')) escape '\\')
+             or lower(d.title) like lower(concat('%', cast(:query as string), '%')) escape '\\'
+             or lower(d.originalFilename) like lower(concat('%', cast(:query as string), '%')) escape '\\')
       """)
   Page<Document> searchByPatientId(
       @Param("patientId") UUID patientId,
@@ -124,22 +124,22 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
               where e.patient.id = p.id
                 and cast(e.eventType as string) = :eventType))
         and (cast(:query as string) is null
-             or lower(d.title) like lower(concat('%', :query, '%')) escape '\\'
-             or lower(d.originalFilename) like lower(concat('%', :query, '%')) escape '\\'
-             or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(d.title) like lower(concat('%', cast(:query as string), '%')) escape '\\'
+             or lower(d.originalFilename) like lower(concat('%', cast(:query as string), '%')) escape '\\'
+             or lower(p.nome) like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.diagnosticoInformado, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.diagnosticoValidado, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or lower(coalesce(p.tratamentoAtual, ''))
-                  like lower(concat('%', :query, '%')) escape '\\'
+                  like lower(concat('%', cast(:query as string), '%')) escape '\\'
              or exists (
                   select e.id from ManualEvent e
                   where e.patient.id = p.id
                     and (lower(coalesce(e.title, ''))
-                           like lower(concat('%', :query, '%')) escape '\\'
+                           like lower(concat('%', cast(:query as string), '%')) escape '\\'
                          or lower(coalesce(e.doctorComplement, ''))
-                           like lower(concat('%', :query, '%')) escape '\\'))
+                           like lower(concat('%', cast(:query as string), '%')) escape '\\'))
              or (:hasTreatmentEventTypes = true and exists (
                   select e.id from ManualEvent e
                   where e.patient.id = p.id
