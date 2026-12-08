@@ -45,17 +45,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
       - name: build da imagem da API
         # Contexto apps/: a API depende do módulo compartilhado document-core.
-        # Cache de camadas/BuildKit reduz downloads do Maven Central; sem
-        # retry automático para não martelar um 429.
+        # BuildKit cache mount no Dockerfile reduz downloads repetidos do
+        # Maven Central; sem retry automático para não martelar um 429.
+        # (Actions de terceiros fora da allowlist do repo não são usadas.)
         working-directory: apps
-        run: |
-          docker buildx build --load \
-            --cache-from type=gha,scope=patient-journey-api \
-            --cache-to type=gha,mode=max,scope=patient-journey-api \
-            -f api/Dockerfile -t oncotimeline-api:ci .
+        run: docker build -f api/Dockerfile -t oncotimeline-api:ci .
       - name: build da imagem da web do médico
         working-directory: apps/web-doctor
         run: |

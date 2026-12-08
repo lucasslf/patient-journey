@@ -396,5 +396,5 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   configurada em `documents_cors_allowed_origins`, com validação que
   rejeita wildcard/path. API continua same-origin via CloudFront, sem CORS
   Spring.
-- **Maven Central 429:** Docker da API usa cache BuildKit/GHA e CI não
+- **Maven Central 429:** Docker da API usa cache mount do BuildKit e CI não
   repete automaticamente o build da API para não martelar rate limit.
