@@ -73,6 +73,10 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.9.8
+      # AWS rejects CloudFront-* headers in legacy forwarded_values at
+      # apply time (staging outage 2026-12-08); validate cannot catch it.
+      - name: guard CloudFront forwarded headers
+        run: python3 infra/terraform/scripts/check-cloudfront-forwarded-headers.py
       - run: terraform fmt -check -recursive
         working-directory: infra/terraform
       - name: validate (raiz)

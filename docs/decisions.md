@@ -477,6 +477,14 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   por balde e em lote horário. **Fail-closed:** se o limitador estiver
   indisponível, login/troca retornam 503 em vez de seguir sem limite.
 - **IP do cliente:** atrás de CloudFront+ALB o endereço remoto é interno.
-  CloudFront encaminha `CloudFront-Viewer-Address` em `/api/*` e o ECS
-  fixa `AUTH_TRUST_VIEWER_ADDRESS_HEADER=true`; sem esse opt-in o header é
+  `/api/*` usa cache policy gerenciada CachingDisabled + origin request
+  policy própria (`allViewerAndWhitelistCloudFront`) que encaminha todos
+  os headers/cookies/query do viewer e adiciona
+  `CloudFront-Viewer-Address`; o ECS fixa
+  `AUTH_TRUST_VIEWER_ADDRESS_HEADER=true`; sem esse opt-in o header é
   ignorado. `X-Forwarded-For` nunca é confiável (cliente pode anexar).
+  **Nunca** colocar header `CloudFront-*` no `forwarded_values` legado: a
+  AWS rejeita no UpdateDistribution (deploy de staging falhou em
+  2026-12-08 e o mesmo apply já tinha destruído os serviços ECS, deixando
+  staging fora do ar). Guard no CI:
+  `infra/terraform/scripts/check-cloudfront-forwarded-headers.py`.

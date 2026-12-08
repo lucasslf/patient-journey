@@ -121,6 +121,19 @@ que “nenhum dado foi acessado” sem evidência.
 - Produção só com aprovação explícita do responsável no GitHub e após médicos
   verem o produto.
 
+### Lição CloudFront/ECS de staging (2026-12-08)
+
+O deploy do PR #20 falhou no `terraform (staging)`: o CloudFront rejeitou
+`CloudFront-Viewer-Address` no `forwarded_values` legado de `/api/*`
+(InvalidArgument). Como o apply sem imagens destrói os serviços ECS
+api/web antes de recriá-los nos jobs seguintes, e esses jobs foram
+pulados após a falha, staging ficou fora do ar (`/api/health` 503) até o
+PR de correção. Correção: `/api/*` com CachingDisabled + origin request
+policy `allViewerAndWhitelistCloudFront` (única forma aceita de receber
+header `CloudFront-*`) e guard no CI contra regressão. Em falha de
+terraform no deploy, verificar primeiro se os serviços ECS existem antes
+de assumir que é só a mudança que falhou.
+
 ### Lição OOM/CPU de staging (2026-12-08)
 
 Após a Fase 4, a API em 256 CPU/512 MiB crash-loopou por OOM de heap Java ao
