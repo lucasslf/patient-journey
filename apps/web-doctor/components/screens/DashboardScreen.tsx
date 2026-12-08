@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { doctorApi, type PatientList } from "../../lib/api";
+import { doctorApi, type PatientList, type TimelineReportSummary } from "../../lib/api";
+import { formatDateTime } from "../../lib/clinical";
+import { reportPeriodLabel } from "../TimelineReports";
 import { doctorRoutes } from "../../lib/routes";
 import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
 import { InviteManager } from "../InviteManager";
@@ -14,12 +16,18 @@ export function DashboardScreen() {
   const [appliedQuery, setAppliedQuery] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [reports, setReports] = useState<TimelineReportSummary[]>([]);
 
   const load = useCallback(async (searchQuery: string) => {
     setLoading(true);
     setError(null);
     try {
-      setData(await doctorApi().listPatients({ query: searchQuery, page: 0, size: 50 }));
+      const [patients, recentReports] = await Promise.all([
+        doctorApi().listPatients({ query: searchQuery, page: 0, size: 50 }),
+        doctorApi().listRecentReports(),
+      ]);
+      setData(patients);
+      setReports(recentReports.reports);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -131,11 +139,31 @@ export function DashboardScreen() {
         )}
       </section>
 
+      <section className="card" aria-labelledby="recent-reports-title">
+        <h2 id="recent-reports-title">Relatórios gerados</h2>
+        {reports.length === 0 ? (
+          <p className="muted">Nenhum relatório gerado. Abra um paciente para gerar o primeiro rascunho.</p>
+        ) : (
+          <ul className="result-list">
+            {reports.map((report) => (
+              <li key={report.id}>
+                <div>
+                  <Link href={doctorRoutes.patient(report.patientId)}>{report.patientName}</Link>
+                  <div className="muted small">
+                    {report.title} · {reportPeriodLabel(report)} · atualizado {formatDateTime(report.updatedAt)}
+                    {report.edited ? " · editado" : ""}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <InviteManager slots={data?.slots ?? null} onChanged={() => void load(appliedQuery)} />
 
       <p className="muted small">
-        Alertas críticos aparecem só neste painel do médico (selo vermelho, sem push
-        por enquanto). Relatório entra na Fase 5.
+        Alertas críticos e relatórios aparecem só neste painel do médico.
       </p>
     </ProtectedDoctor>
   );

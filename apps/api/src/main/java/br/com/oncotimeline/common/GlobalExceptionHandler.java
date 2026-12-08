@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -48,6 +49,13 @@ public class GlobalExceptionHandler {
     return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
         .body(new ErrorResponse(new ErrorResponse.Erro("invalid_request",
             "Verifique os dados informados.")));
+  }
+
+  @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+  public ResponseEntity<ErrorResponse> handleOptimisticLock() {
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(new ErrorResponse(new ErrorResponse.Erro("version_conflict",
+            "Este registro foi alterado em outra tela. Reabra antes de salvar.")));
   }
 
   @ExceptionHandler(AccessDeniedException.class)

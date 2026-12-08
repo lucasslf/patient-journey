@@ -346,6 +346,33 @@ export interface DoctorSearchParams {
   size?: number;
 }
 
+export interface TimelineReportSummary {
+  id: string;
+  patientId: string;
+  patientName: string;
+  title: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  edited: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TimelineReport extends TimelineReportSummary {
+  generatedContent: string;
+  editedContent: string;
+  documentCount: number;
+  eventCount: number;
+  includedDocumentCount: number;
+  relevantDocumentCount: number;
+}
+
+export interface TimelineReportList {
+  reports: TimelineReportSummary[];
+  total: number;
+}
+
 export interface ApiErrorDetail {
   campo: string;
   mensagem: string;
@@ -809,6 +836,96 @@ export class DoctorApiClient {
       `/doctor/search?${buildDoctorSearchQuery(params)}`,
       { method: "GET" },
     );
+  }
+
+  createReport(
+    patientId: string,
+    body: { periodStart: string | null; periodEnd: string | null },
+  ): Promise<TimelineReport> {
+    return this.request<TimelineReport>(
+      `/doctor/patients/${encodeURIComponent(patientId)}/reports`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  listPatientReports(patientId: string): Promise<TimelineReportList> {
+    return this.request<TimelineReportList>(
+      `/doctor/patients/${encodeURIComponent(patientId)}/reports`,
+      { method: "GET" },
+    );
+  }
+
+  listRecentReports(): Promise<TimelineReportList> {
+    return this.request<TimelineReportList>("/doctor/reports", { method: "GET" });
+  }
+
+  getReport(reportId: string): Promise<TimelineReport> {
+    return this.request<TimelineReport>(
+      `/doctor/reports/${encodeURIComponent(reportId)}`,
+      { method: "GET" },
+    );
+  }
+
+  updateReport(
+    reportId: string,
+    body: { editedContent: string; version: number },
+  ): Promise<TimelineReport> {
+    return this.request<TimelineReport>(
+      `/doctor/reports/${encodeURIComponent(reportId)}`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    );
+  }
+
+  regenerateReport(reportId: string): Promise<TimelineReport> {
+    return this.request<TimelineReport>(
+      `/doctor/reports/${encodeURIComponent(reportId)}/regenerate`,
+      { method: "POST" },
+    );
+  }
+
+  exportReportPdf(reportId: string): Promise<Blob> {
+    return this.requestBlob(
+      `/doctor/reports/${encodeURIComponent(reportId)}/export.pdf`,
+      "application/pdf",
+    );
+  }
+
+  exportReportPng(reportId: string): Promise<Blob> {
+    return this.requestBlob(
+      `/doctor/reports/${encodeURIComponent(reportId)}/timeline.png`,
+      "image/png",
+    );
+  }
+
+  private async requestBlob(path: string, accept: string, retryAfterRefresh = true): Promise<Blob> {
+    await this.ensureSession();
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}${path}`, {
+        method: "GET",
+        headers: {
+          Accept: accept,
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(0, "network_error", "Não foi possível conectar. Verifique sua internet e tente novamente.");
+    }
+    if (response.status === 401 && retryAfterRefresh) {
+      this.accessToken = null;
+      this.accessExpiresAt = 0;
+      await this.refreshSession();
+      return this.requestBlob(path, accept, false);
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      let body: unknown = null;
+      try { body = text ? JSON.parse(text) as unknown : null; } catch { body = null; }
+      throw parseApiError(response.status, body);
+    }
+    return response.blob();
   }
 
   private async request<T>(

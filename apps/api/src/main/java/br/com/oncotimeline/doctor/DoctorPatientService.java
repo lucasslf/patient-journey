@@ -41,8 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Every read is scoped to patients linked to the authenticated doctor.
  * Audit metadata contains counts and changed-field names only, never search
  * text, diagnosis, treatment, event titles, or complements. Active lab
- * alert counts drive the Phase 4 red badge; reports (Phase 5) are not
- * represented here. Awaiting-check counts are optional spot-checks under
+ * alert counts drive the Phase 4 red badge. Awaiting-check counts are optional spot-checks under
  * light validation, not a mandatory queue.
  */
 @Service

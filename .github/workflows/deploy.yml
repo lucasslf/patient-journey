@@ -172,6 +172,21 @@ jobs:
           if [ -n "$DIST_ID" ]; then
             aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
           fi
+      - name: aguarda API de staging responder /api/health
+        # PR #15 reported deploy success while the API crash-looped (OOM).
+        # Startup takes ~2 min on 0.25 vCPU; allow 8 min before failing.
+        env:
+          CF_DOMAIN: ${{ needs.terraform-staging.outputs.cf_domain }}
+        run: |
+          for i in $(seq 1 48); do
+            if curl -fsS --max-time 20 "https://$CF_DOMAIN/api/health" | grep -q '"status"'; then
+              echo "API de staging respondeu /api/health"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "API de staging não respondeu /api/health em 8 min"
+          exit 1
 
   terraform-production:
     name: terraform (production)

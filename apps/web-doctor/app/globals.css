@@ -864,3 +864,13 @@ th {
     margin-top: 0.75rem;
   }
 }
+
+.report-editor {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border, #d7dee8);
+  padding-top: 1rem;
+}
+.report-editor textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.5;
+}
