@@ -99,7 +99,15 @@ variable "alert_email" {
 }
 
 variable "documents_cors_allowed_origins" {
-  description = "Origens permitidas para upload/download pré-assinado direto do navegador no bucket de documentos. O padrão * é temporário até o domínio próprio existir; a URL pré-assinada continua sendo a autorização."
+  description = "Exact HTTPS browser origins allowed to use presigned document URLs. Empty disables bucket CORS; wildcard origins are rejected."
   type        = list(string)
-  default     = ["*"]
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for origin in var.documents_cors_allowed_origins :
+      can(regex("^https://[A-Za-z0-9.-]+(:[0-9]+)?$", origin))
+    ])
+    error_message = "Each documents CORS origin must be an exact https://host[:port] origin without wildcard or path."
+  }
 }

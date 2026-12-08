@@ -14,6 +14,7 @@ public class DocumentProperties {
   private final long uploadTtlMinutes;
   private final long downloadTtlMinutes;
   private final long maxSizeBytes;
+  private final long pendingUploadCleanupGraceHours;
 
   public DocumentProperties(
       @Value("${app.documents.bucket:}") String bucket,
@@ -22,7 +23,9 @@ public class DocumentProperties {
       @Value("${app.documents.endpoint:}") String endpoint,
       @Value("${app.documents.upload-ttl-minutes:10}") long uploadTtlMinutes,
       @Value("${app.documents.download-ttl-minutes:5}") long downloadTtlMinutes,
-      @Value("${app.documents.max-size-bytes:26214400}") long maxSizeBytes) {
+      @Value("${app.documents.max-size-bytes:26214400}") long maxSizeBytes,
+      @Value("${app.documents.pending-upload-cleanup-grace-hours:24}")
+          long pendingUploadCleanupGraceHours) {
     this.bucket = bucket == null ? "" : bucket.trim();
     this.queueUrl = queueUrl == null ? "" : queueUrl.trim();
     this.region = region == null || region.isBlank() ? "sa-east-1" : region.trim();
@@ -30,6 +33,8 @@ public class DocumentProperties {
     this.uploadTtlMinutes = uploadTtlMinutes;
     this.downloadTtlMinutes = downloadTtlMinutes;
     this.maxSizeBytes = maxSizeBytes;
+    this.pendingUploadCleanupGraceHours =
+        pendingUploadCleanupGraceHours < 0 ? 24 : pendingUploadCleanupGraceHours;
   }
 
   public String bucket() {
@@ -58,5 +63,9 @@ public class DocumentProperties {
 
   public long maxSizeBytes() {
     return maxSizeBytes;
+  }
+
+  public long pendingUploadCleanupGraceHours() {
+    return pendingUploadCleanupGraceHours;
   }
 }

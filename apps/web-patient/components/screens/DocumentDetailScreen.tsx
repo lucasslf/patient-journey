@@ -276,6 +276,11 @@ export function DocumentDetailScreen() {
               {t("aguardandoEnvio")}
             </p>
           ) : null}
+          {document.status === "upload_expired" ? (
+            <p className="notice notice-error" role="alert">
+              {t("envioExpirado")}
+            </p>
+          ) : null}
 
           <form onSubmit={ready ? handleConfirm : handleMetadataSave}>
             <h2>{t("dadosExtraidos")}</h2>

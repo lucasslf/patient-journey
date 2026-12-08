@@ -1,1 +1,37 @@
-{"background_color":"#ffffff","description":"Sua jornada oncológica organizada em um só lugar.","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"/icons/icon.svg","type":"image/svg+xml"}],"lang":"pt-BR","name":"OncoTimeline","short_name":"OncoTimeline","start_url":"/pt-BR","theme_color":"#ffffff"}
+{
+  "background_color": "#ffffff",
+  "description": "Sua jornada oncológica organizada em um só lugar.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icons/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icons/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "/icons/icon-maskable-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/icons/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "pt-BR",
+  "name": "OncoTimeline",
+  "scope": "/",
+  "short_name": "OncoTimeline",
+  "start_url": "/pt-BR.html",
+  "theme_color": "#14532d"
+}

@@ -82,6 +82,11 @@ public class TimelineImageRenderer {
           graphics.drawString(truncate(graphics, safe(item.detail()), available), textX, y + 32);
         }
       }
+      graphics.setColor(new Color(71, 85, 105));
+      graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 20));
+      graphics.drawString(
+          "Ferramenta de organização; não substitui a avaliação médica.",
+          MARGIN, height - 24);
       if (omitted > 0) {
         int y = HEADER + shown.size() * ROW + 36;
         graphics.setColor(new Color(71, 85, 105));

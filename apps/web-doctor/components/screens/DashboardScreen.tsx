@@ -174,7 +174,9 @@ export function DashboardScreen() {
       <InviteManager slots={data?.slots ?? null} onChanged={() => void load(appliedQuery)} />
 
       <p className="muted small">
-        Alertas críticos e relatórios aparecem só neste painel do médico.
+        Alertas críticos e relatórios aparecem só neste painel do médico, em selo
+        no painel; não há push neste piloto. Ferramenta de organização; não
+        substitui a avaliação médica.
       </p>
     </ProtectedDoctor>
   );

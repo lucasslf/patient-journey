@@ -109,7 +109,7 @@ public class TimelinePdfRenderer {
     public void onEndPage(PdfWriter writer, Document document) {
       Font font = FontFactory.getFont(FontFactory.HELVETICA, 8);
       ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_CENTER,
-          new Phrase("Patient Journey · relatório do médico · página "
+          new Phrase("Patient Journey · ferramenta de organização; não substitui avaliação médica · página "
               + writer.getPageNumber(), font),
           PageSize.A4.getWidth() / 2, 28, 0);
     }

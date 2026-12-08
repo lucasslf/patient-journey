@@ -41,7 +41,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <a href={patientRoutes.privacy}>{t("privacidade")}</a>
         </nav>
       ) : null}
-      <main className="page">{children}</main>
+      <main className="page">
+        {children}
+        <footer className="app-footer">
+          <p className="muted small">{tCommon("avisoOrganizacao")}</p>
+        </footer>
+      </main>
     </div>
   );
 }

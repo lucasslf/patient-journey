@@ -47,7 +47,8 @@
     "opcional": "opcional",
     "salvar": "Salvar",
     "tentarNovamente": "Tentar novamente",
-    "voltar": "Voltar"
+    "voltar": "Voltar",
+    "avisoOrganizacao": "Ferramenta de organização de documentos e registros. Não substitui a avaliação do seu médico."
   },
   "documento": {
     "adicionarCampo": "Adicionar campo",
@@ -85,7 +86,8 @@
     "unidade": "Unidade",
     "valor": "Valor",
     "valorTexto": "Valor em texto",
-    "voltarBiblioteca": "Voltar para a biblioteca"
+    "voltarBiblioteca": "Voltar para a biblioteca",
+    "envioExpirado": "O prazo deste envio expirou e o arquivo não foi concluído. Envie o arquivo novamente para criar um novo documento."
   },
   "documentoNovo": {
     "arquivo": "Arquivo do exame",
@@ -105,7 +107,8 @@
     "sucesso": "Documento enviado. Agora vamos ler os dados dele.",
     "tentarNovamente": "Tentar enviar novamente",
     "titulo": "Adicionar documento",
-    "verDocumento": "Ver documento"
+    "verDocumento": "Ver documento",
+    "expirado": "Este envio expirou. Selecione o arquivo novamente para começar um novo envio."
   },
   "eventoNovo": {
     "botao": "Salvar evento",

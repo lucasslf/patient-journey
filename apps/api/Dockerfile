@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # OncoTimeline API — Java 21 + Spring Boot 4.1.3
 # Build (contexto é apps/, porque a API depende do módulo document-core):
 #   docker build -f api/Dockerfile -t oncotimeline-api .
@@ -13,12 +14,12 @@ COPY document-core/src document-core/src
 # Instala o POM pai e o módulo compartilhado no repo local do builder; sem
 # isso, a resolução de dependências da API procuraria o document-core (e o
 # POM pai dele) no Central.
-RUN mvn -B -ntp install -DskipTests -N
-RUN mvn -B -ntp install -DskipTests -pl document-core
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp install -DskipTests -N
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp install -DskipTests -pl document-core
 # Baixa as dependências da API antes do código (cache de camadas).
-RUN mvn -B -ntp dependency:go-offline -pl api
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp dependency:go-offline -pl api
 COPY api/src api/src
-RUN mvn -B -ntp package -DskipTests -pl api
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests -pl api
 
 FROM eclipse-temurin:21-jre AS runner
 WORKDIR /app

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ErrorNotice, ProtectedPatient } from "../AppShell";
 import {
+  ApiError,
   patientApi,
   uploadToPresignedUrl,
   type DocumentCategory,
@@ -36,6 +37,7 @@ export function UploadScreen() {
   const [pending, setPending] = useState<PendingUpload | null>(null);
   const [completed, setCompleted] = useState<DocumentSummary | null>(null);
   const [needsCompleteRetry, setNeedsCompleteRetry] = useState(false);
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     const documentId = new URLSearchParams(window.location.search).get("documentId");
@@ -45,6 +47,10 @@ export function UploadScreen() {
       .getDocument(documentId)
       .then((document) => {
         if (cancelled) return;
+        if (document.status === "upload_expired") {
+          setExpired(true);
+          return;
+        }
         if (document.status !== "pending_upload") {
           setCompleted(document);
           setStage("done");
@@ -72,6 +78,7 @@ export function UploadScreen() {
     event.preventDefault();
     setError(null);
     setCompleted(null);
+    setExpired(false);
 
     if (needsCompleteRetry && pending) {
       setStage("completing");
@@ -81,7 +88,13 @@ export function UploadScreen() {
         setStage("done");
         setNeedsCompleteRetry(false);
       } catch (caught) {
-        setError(caught);
+        if (caught instanceof ApiError && caught.code === "upload_expired") {
+          setPending(null);
+          setNeedsCompleteRetry(false);
+          setExpired(true);
+        } else {
+          setError(caught);
+        }
         setStage("idle");
       }
       return;
@@ -149,7 +162,13 @@ export function UploadScreen() {
         throw caught;
       }
     } catch (caught) {
-      setError(caught);
+      if (caught instanceof ApiError && caught.code === "upload_expired") {
+        setPending(null);
+        setNeedsCompleteRetry(false);
+        setExpired(true);
+      } else {
+        setError(caught);
+      }
       setStage("idle");
     }
   }
@@ -165,6 +184,11 @@ export function UploadScreen() {
         {pending && stage !== "done" ? (
           <p className="notice" role="status">
             {t("continuar")}: {pending.filename}
+          </p>
+        ) : null}
+        {expired ? (
+          <p className="notice notice-error" role="alert">
+            {t("expirado")}
           </p>
         ) : null}
         <ErrorNotice error={error} />

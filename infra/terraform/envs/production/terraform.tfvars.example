@@ -11,3 +11,7 @@ alert_email = "voce@exemplo.com.br"
 # serviços ECS não são criados no primeiro apply).
 # api_image = "123456789012.dkr.ecr.sa-east-1.amazonaws.com/oncotimeline-production-api:latest"
 # web_image = "123456789012.dkr.ecr.sa-east-1.amazonaws.com/oncotimeline-production-web-doctor:latest"
+
+# Exact production browser origin for presigned document upload/download.
+# Set this before the pilot once the domain/CloudFront origin exists.
+# documents_cors_allowed_origins = ["https://app.exemplo.com.br"]

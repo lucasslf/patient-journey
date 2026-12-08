@@ -30,4 +30,27 @@ for (const route of [
     throw new Error(`Static export is missing out/${route}`);
   }
 }
+for (const asset of [
+  "manifest.webmanifest",
+  "sw.js",
+  "icons/icon.svg",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon-maskable-512.png",
+]) {
+  if (!existsSync(join(outDir, asset))) {
+    throw new Error(`Static export is missing out/${asset}`);
+  }
+}
+const manifest = JSON.parse(readFileSync(join(outDir, "manifest.webmanifest"), "utf8"));
+const iconSources = new Set((manifest.icons ?? []).map((icon) => icon.src));
+for (const src of [
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+]) {
+  if (!iconSources.has(src)) {
+    throw new Error(`Manifest does not reference ${src}`);
+  }
+}
 console.log("Static export root check passed: out/index.html -> /pt-BR.html");
