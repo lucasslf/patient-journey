@@ -348,3 +348,46 @@ test("lab alert badge and values are labeled in text, not color only", () => {
     "< 7 g/dL",
   );
 });
+
+test("report create/update/export use doctor endpoints and blob auth", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const api = new DoctorApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (url, init) => {
+      const path = String(url);
+      calls.push({ url: path, init });
+      if (path.endsWith("/auth/login")) {
+        return jsonResponse({
+          accessToken: "doctor-access",
+          refreshToken: "doctor-refresh",
+          tokenType: "Bearer",
+          expiraEm: "2999-01-01T00:00:00Z",
+          usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+        });
+      }
+      if (path.endsWith("/doctor/patients/patient-1/reports")) {
+        assert.equal(init?.method, "POST");
+        assert.equal(init?.body, JSON.stringify({ periodStart: "2026-04-01", periodEnd: null }));
+        return jsonResponse({ id: "report-1" }, 201);
+      }
+      if (path.endsWith("/doctor/reports/report-1")) {
+        assert.equal(init?.method, "PATCH");
+        assert.equal(init?.body, JSON.stringify({ editedContent: "Editado", version: 2 }));
+        return jsonResponse({ id: "report-1", version: 3 });
+      }
+      if (path.endsWith("/doctor/reports/report-1/export.pdf")) {
+        const headers = init?.headers as Record<string, string>;
+        assert.equal(headers.Authorization, "Bearer " + "doctor-access");
+        assert.equal(headers.Accept, "application/pdf");
+        return new Response("%PDF-test", { headers: { "Content-Type": "application/pdf" } });
+      }
+      throw new Error(`unexpected ${path}`);
+    },
+  });
+  await api.login("d@example.com", "secret");
+  await api.createReport("patient-1", { periodStart: "2026-04-01", periodEnd: null });
+  await api.updateReport("report-1", { editedContent: "Editado", version: 2 });
+  const pdf = await api.exportReportPdf("report-1");
+  assert.equal(await pdf.text(), "%PDF-test");
+  assert.equal(calls.length, 4);
+});

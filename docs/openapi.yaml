@@ -8,9 +8,9 @@ info:
     worker de extração e PWA do paciente), Fase 2, fatia 1 (eventos
     manuais + linha do tempo compartilhada do Épico 3), Fase 3, fatia 1
     (web do médico: painel, pacientes, perfil clínico, busca e revisão de
-    documentos) e Fase 4, fatia 1 (alertas laboratoriais críticos com selo
-    vermelho só no painel do médico, sem push).** Relatório chega na Fase 5;
-    nenhum dado falso dessa fase é exposto. Busca por medicamento está adiada
+    documentos), Fase 4, fatia 1 (alertas laboratoriais críticos com selo
+    vermelho só no painel do médico, sem push) e Fase 5, fatia 1
+    (relatório editável da linha do tempo, só do médico, com PDF e imagem).** Busca por medicamento está adiada
     porque o MVP não coleta nome de medicamento.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
@@ -1492,6 +1492,196 @@ paths:
           $ref: '#/components/responses/NaoEncontrado'
         '422':
           $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}/reports:
+    post:
+      tags: [Medico]
+      summary: Gera rascunho editável do relatório da linha do tempo
+      description: |
+        Somente o médico vinculado. Template determinístico a partir de
+        registros existentes, sem interpretação clínica automática. Todos os
+        documentos datados do período entram em documentos analisados;
+        imagem/laboratório detalhados são os marcados como relevantes ou
+        para o relatório. Documentos sem data ficam fora. Período com mais
+        de 1000 documentos/eventos retorna 422 para selecionar período menor.
+      operationId: createTimelineReport
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTimelineReportRequest'
+      responses:
+        '201':
+          description: Rascunho gerado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReport' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422':
+          description: Período inválido ou grande demais.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+    get:
+      tags: [Medico]
+      summary: Lista relatórios gerados de paciente vinculado
+      operationId: listPatientTimelineReports
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+      responses:
+        '200':
+          description: Relatórios do paciente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReportList' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+  /doctor/reports:
+    get:
+      tags: [Medico]
+      summary: Lista relatórios recentes do médico
+      operationId: listRecentTimelineReports
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      responses:
+        '200':
+          description: Relatórios recentes de pacientes vinculados.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReportList' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+  /doctor/reports/{reportId}:
+    get:
+      tags: [Medico]
+      summary: Reabre rascunho de relatório
+      operationId: getTimelineReport
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Rascunho do relatório.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReport' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+    patch:
+      tags: [Medico]
+      summary: Salva texto editado com concorrência otimista
+      description: Versão divergente retorna 409; reabra antes de salvar.
+      operationId: updateTimelineReport
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTimelineReportRequest' }
+      responses:
+        '200':
+          description: Rascunho salvo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReport' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: Conflito de versão.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+        '422':
+          description: Texto inválido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+  /doctor/reports/{reportId}/regenerate:
+    post:
+      tags: [Medico]
+      summary: Regenera como novo rascunho sem sobrescrever edições
+      operationId: regenerateTimelineReport
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Novo rascunho gerado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelineReport' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+  /doctor/reports/{reportId}/export.pdf:
+    get:
+      tags: [Medico]
+      summary: Exporta PDF editado com anexo visual
+      description: PDF gerado e transmitido sob demanda, sem cópia armazenada no S3 nesta fatia. Nome do arquivo sem dados do paciente.
+      operationId: exportTimelineReportPdf
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: PDF do relatório.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+  /doctor/reports/{reportId}/timeline.png:
+    get:
+      tags: [Medico]
+      summary: Exporta imagem PNG da linha do tempo
+      operationId: exportTimelineReportPng
+      security: [{ bearerAuth: [] }]
+      x-papeis: [medico]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: PNG da linha do tempo.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2349,3 +2539,49 @@ components:
         total: { type: integer, format: int64 }
         page: { type: integer }
         size: { type: integer }
+
+    CreateTimelineReportRequest:
+      type: object
+      properties:
+        periodStart: { type: string, format: date, nullable: true }
+        periodEnd: { type: string, format: date, nullable: true }
+    UpdateTimelineReportRequest:
+      type: object
+      required: [editedContent, version]
+      properties:
+        editedContent: { type: string, minLength: 1, maxLength: 200000 }
+        version: { type: integer, format: int64 }
+    TimelineReportSummary:
+      type: object
+      required: [id, patientId, patientName, title, edited, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        patientName: { type: string }
+        title: { type: string }
+        periodStart: { type: string, format: date, nullable: true }
+        periodEnd: { type: string, format: date, nullable: true }
+        edited: { type: boolean }
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TimelineReport:
+      allOf:
+        - $ref: '#/components/schemas/TimelineReportSummary'
+        - type: object
+          required: [generatedContent, editedContent, documentCount, eventCount, includedDocumentCount, relevantDocumentCount]
+          properties:
+            generatedContent: { type: string }
+            editedContent: { type: string }
+            documentCount: { type: integer }
+            eventCount: { type: integer }
+            includedDocumentCount: { type: integer }
+            relevantDocumentCount: { type: integer }
+    TimelineReportList:
+      type: object
+      required: [reports, total]
+      properties:
+        reports:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineReportSummary' }
+        total: { type: integer, format: int64 }

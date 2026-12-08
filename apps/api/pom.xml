@@ -28,6 +28,7 @@
     -->
     <jjwt.version>0.12.6</jjwt.version>
     <aws-sdk.version>2.29.52</aws-sdk.version>
+    <openpdf.version>3.0.7</openpdf.version>
   </properties>
 
   <dependencyManagement>
@@ -71,6 +72,11 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
+      <version>2.18.3</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
       <version>2.18.3</version>
     </dependency>
 
@@ -121,6 +127,17 @@
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>sqs</artifactId>
+    </dependency>
+
+    <!--
+      OpenPDF 3.0.7: programmatic PDF generation on Java 21, dual
+      MPL-2.0/LGPL-2.1, ~2.3 MB jar, optional deps not pulled. Avoids a
+      Chromium sidecar on the small Fargate API task.
+    -->
+    <dependency>
+      <groupId>com.github.librepdf</groupId>
+      <artifactId>openpdf</artifactId>
+      <version>${openpdf.version}</version>
     </dependency>
 
     <!-- Lombok (versão gerenciada pelo BOM do Spring Boot). -->

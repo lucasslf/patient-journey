@@ -32,7 +32,7 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 |---|---|---|
 | Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; worker Lambda também Java 21 (handler puro, sem Spring), decisão de 2026-12-07. |
 | Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
-| Engine do PDF | Fase 5 | Chromium headless vs gerador programático. |
+| Engine do PDF | **Decidida na Fase 5 (2026-12-08): OpenPDF programático** | Sem Chromium sidecar; ver seção da Fase 5. |
 | Push de alertas | Provisório (2026-12-07) | **Só selo vermelho no painel, sem push por enquanto** (implementado na Fase 4, fatia 1). Os médicos ainda não responderam; corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
 | Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |
 | Runtime do worker / provedor de LLM | **Decidido (2026-12-07): Java 21 Lambda (handler puro) + Bedrock Converse, Claude Sonnet 5.5 no profile global, uma chamada estruturada** | Ver seção "Fase 1, fatia 2" abaixo. Ligado só em staging; produção desligado até aprovação. |
@@ -262,3 +262,46 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   na revisão do documento, com reconhecer/resolver. Nenhum campo de alerta
   entra em DTO, timeline ou busca do paciente. Sem push até os médicos
   responderem.
+
+## Fase 5, fatia 1 — relatório editável da linha do tempo (2026-12-08)
+
+- **Um relatório, só do médico:** rascunhos duráveis em `timeline_reports`
+  (V8), com FK composta paciente/médico, período opcional inclusivo,
+  concorrência otimista por `version` e lista de relatórios gerados no
+  perfil do paciente e no painel. Paciente não tem rota, DTO ou UI de
+  relatório.
+- **Template determinístico, sem IA clínica:** identificação, diagnóstico
+  informado/validado, linha do tempo, documentos analisados,
+  anatomopatológico/biomarcadores, imagem/laboratório relevantes,
+  tratamentos, tratamento atual, internações/intercorrências e anexo visual.
+  Seção sem dado diz “Sem registro no período”; nenhuma interpretação,
+  prognóstico ou sugestão de conduta é gerada. Interpretação/conclusão já
+  registrada em documento anatomopatológico pode ser transcrita com esse
+  rótulo para o médico conferir/editar.
+- **Seleção compreensível:** todos os documentos datados do período entram em
+  “Documentos analisados”, com destaque para `include_in_report`/`relevant`.
+  Imagem/laboratório detalhados são os marcados como relevantes ou para o
+  relatório; sem marcação, a seção diz isso e os exames continuam listados
+  em documentos analisados. Documento sem data fica fora até a data ser
+  informada. Período com mais de 1000 documentos/eventos pede período menor,
+  em vez de truncar silenciosamente.
+- **Edição preservada:** `generated_content` é o snapshot do template e
+  `edited_content` é o texto do médico. Regenerar cria um novo rascunho;
+  nunca sobrescreve edições. Salvar com versão antiga retorna 409.
+- **PDF/PNG sob demanda, sem cópia no S3:** OpenPDF 3.0.7 (Java 21,
+  dual MPL-2.0/LGPL-2.1, jar ~2,3 MB, dependências opcionais não puxadas)
+  gera o PDF programaticamente, sem Chromium sidecar. A imagem PNG é gerada
+  no servidor a partir do snapshot da geração, embutida como anexo visual e
+  baixável separadamente; acima de 120 itens, a imagem indica quantos itens
+  adicionais estão no texto. Exportações são transmitidas com
+  `Cache-Control: no-store` e nome de arquivo sem PHI. O bucket de relatórios
+  continua sem uso nesta fatia para evitar segunda cópia de PHI e superfície
+  de retenção/versionamento; armazenamento futuro precisa decisão própria.
+- **Auditoria:** criação/edição/exportação auditam contagens, presença de
+  período, flag de edição e formato — nunca texto do relatório nem valores
+  clínicos.
+- **Incidente de staging codificado:** após a Fase 4, a API crash-loopou por
+  OOM de heap Java ao parsear JPQL com 256 CPU/512 MiB. A mitigação direta
+  (1024 MiB + `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0`, task definition
+  revisão 10) foi codificada no Terraform para o próximo deploy não reverter
+  staging, e o deploy de staging agora aguarda `/api/health`.

@@ -27,6 +27,7 @@ import {
 import { doctorRoutes } from "../../lib/routes";
 import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
 import { LabAlertBadge, LabAlerts } from "../LabAlerts";
+import { TimelineReports } from "../TimelineReports";
 
 interface ProfileSearchFilters {
   query: string;
@@ -296,7 +297,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
             <div className="stat card">
               <span>Para relatório</span>
               <strong>{profile.reportDocumentCount}</strong>
-              <small>selecionados para a Fase 5</small>
+              <small>selecionados para o relatório</small>
             </div>
             <div className="stat card">
               <span>Última atividade</span>
@@ -319,6 +320,8 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
               onResolve={(alert) => void handleAlertAction(alert, "resolve")}
             />
           </section>
+
+          <TimelineReports patientId={patientId} />
 
           <div className="two-column">
             <section className="card" aria-labelledby="profile-data-title">
