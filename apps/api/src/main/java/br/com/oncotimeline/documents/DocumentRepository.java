@@ -127,7 +127,7 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
                     and (lower(coalesce(e.title, ''))
                            like lower(concat('%', :query, '%')) escape '\\'
                          or lower(coalesce(e.doctorComplement, ''))
-                           like lower(concat('%', :query, '%')) escape '\\')))
+                           like lower(concat('%', :query, '%')) escape '\\'))
              or (:hasTreatmentEventTypes = true and exists (
                   select e.id from ManualEvent e
                   where e.patient.id = p.id
