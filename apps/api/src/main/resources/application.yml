@@ -4,6 +4,10 @@
 
 server:
   port: ${PORT:8080}
+  servlet:
+    # CloudFront and the ALB forward /api/* unchanged. Controllers stay
+    # mapped without the prefix; the servlet context path supplies it.
+    context-path: /api
 
 spring:
   datasource:
