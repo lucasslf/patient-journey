@@ -19,6 +19,7 @@ public interface TimelineReportRepository extends JpaRepository<TimelineReport, 
   @Query("""
       select r from TimelineReport r join r.patient p
       where r.doctor.id = :doctorId
+        and p.dischargedAt is null
         and p.deletionRequestedAt is null
         and exists (
           select c.id from ConsentRecord c
@@ -31,6 +32,7 @@ public interface TimelineReportRepository extends JpaRepository<TimelineReport, 
   @Query("""
       select count(r) from TimelineReport r join r.patient p
       where r.doctor.id = :doctorId
+        and p.dischargedAt is null
         and p.deletionRequestedAt is null
         and exists (
           select c.id from ConsentRecord c

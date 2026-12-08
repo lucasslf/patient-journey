@@ -15,13 +15,10 @@ import br.com.oncotimeline.domain.RefreshTokenRepository;
 import br.com.oncotimeline.domain.User;
 import br.com.oncotimeline.domain.UserRepository;
 import br.com.oncotimeline.security.JwtService;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,10 +37,10 @@ public class AuthService {
   public record IssuedSession(AuthDtos.TokenResponse response, String refreshPlain) {
   }
 
-  // Current-password guessing guard for password change. In-memory per API
-  // instance (pilot runs one task); a shared limiter is a pre-scale item.
-  static final int MAX_PASSWORD_CHANGE_FAILURES = 5;
-  static final Duration PASSWORD_CHANGE_WINDOW = Duration.ofMinutes(15);
+  // Valid BCrypt hash used only to spend comparable time when the account
+  // does not exist / is inactive, keeping login errors generic.
+  private static final String DUMMY_PASSWORD_HASH =
+      "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
   private final UserRepository userRepository;
   private final DoctorRepository doctorRepository;
@@ -53,11 +50,12 @@ public class AuthService {
   private final JwtService jwtService;
   private final AuditService auditService;
   private final long refreshValidityDays;
-  private final Map<UUID, Deque<Instant>> passwordChangeFailures = new ConcurrentHashMap<>();
+  private final AuthAttemptLimiter attemptLimiter;
 
   public AuthService(UserRepository userRepository, DoctorRepository doctorRepository,
       PatientRepository patientRepository, RefreshTokenRepository refreshTokenRepository,
       PasswordEncoder passwordEncoder, JwtService jwtService, AuditService auditService,
+      AuthAttemptLimiter attemptLimiter,
       @Value("${app.jwt.refresh-token-validity-days:30}") long refreshValidityDays) {
     this.userRepository = userRepository;
     this.doctorRepository = doctorRepository;
@@ -66,19 +64,28 @@ public class AuthService {
     this.passwordEncoder = passwordEncoder;
     this.jwtService = jwtService;
     this.auditService = auditService;
+    this.attemptLimiter = attemptLimiter;
     this.refreshValidityDays = refreshValidityDays;
   }
 
   @Transactional
-  public IssuedSession login(AuthDtos.LoginRequest request) {
+  public IssuedSession login(AuthDtos.LoginRequest request, String clientAddress) {
+    List<AuthAttemptLimiter.Bucket> buckets = List.of(
+        AuthAttemptLimiter.loginIdentifier(request.email()),
+        AuthAttemptLimiter.loginIp(clientAddress));
+    attemptLimiter.requireBudget(buckets);
     User user = userRepository.findByEmailIgnoreCase(request.email()).orElse(null);
-    if (user == null || !user.isAtivo()
-        || !passwordEncoder.matches(request.senha(), user.getSenhaHash())) {
-      auditService.registrar(null, null, "falha_login", "sessao", null, null,
-          Map.of("email", request.email()), AuditResultado.NEGADO);
+    boolean passwordOk = passwordEncoder.matches(request.senha(),
+        user == null ? DUMMY_PASSWORD_HASH : user.getSenhaHash());
+    if (user == null || !user.isAtivo() || !passwordOk) {
+      attemptLimiter.recordFailure(buckets);
+      // No e-mail/IP/password in audit metadata.
+      auditService.registrarInNewTransaction(null, null, "falha_login", "sessao", null, null,
+          Map.of(), AuditResultado.NEGADO);
       throw new ApiException(HttpStatus.UNAUTHORIZED, "credenciais_invalidas",
           "E-mail ou senha inválidos.");
     }
+    attemptLimiter.reset(List.of(AuthAttemptLimiter.loginIdentifier(request.email())));
     user.setUltimoLoginEm(Instant.now());
     userRepository.save(user);
     IssuedSession session = issueTokens(user);
@@ -134,7 +141,8 @@ public class AuthService {
    * tokens on other devices live at most their short JWT lifetime.
    */
   @Transactional
-  public IssuedSession changePassword(UUID userId, AuthDtos.ChangePasswordRequest request) {
+  public IssuedSession changePassword(
+      UUID userId, AuthDtos.ChangePasswordRequest request, String clientAddress) {
     User user = userRepository.findById(userId)
         .filter(User::isAtivo)
         .orElseThrow(ApiException::naoAutenticado);
@@ -146,17 +154,29 @@ public class AuthService {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "senha_igual_atual",
           "A nova senha deve ser diferente da senha atual.");
     }
-    requirePasswordChangeBudget(user);
+    List<AuthAttemptLimiter.Bucket> buckets = List.of(
+        AuthAttemptLimiter.passwordChangeUser(user.getId()),
+        AuthAttemptLimiter.passwordChangeIp(clientAddress));
+    try {
+      attemptLimiter.requireBudget(buckets);
+    } catch (ApiException exception) {
+      if (exception.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
+        auditService.registrarInNewTransaction(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
+            "sessao", null, null, Map.of("motivo", "limite_tentativas"),
+            AuditResultado.NEGADO);
+      }
+      throw exception;
+    }
     if (!passwordEncoder.matches(request.senhaAtual(), user.getSenhaHash())) {
-      recordPasswordChangeFailure(user.getId());
-      auditService.registrar(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
+      attemptLimiter.recordFailure(buckets);
+      auditService.registrarInNewTransaction(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
           "sessao", null, null, Map.of(), AuditResultado.NEGADO);
       // 422 (not 401) so web clients do not treat this as an expired access
       // token and silently rotate+retry the password change.
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "senha_atual_invalida",
           "Senha atual inválida.");
     }
-    passwordChangeFailures.remove(user.getId());
+    attemptLimiter.reset(List.of(AuthAttemptLimiter.passwordChangeUser(user.getId())));
     user.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
     userRepository.save(user);
     refreshTokenRepository.revokeAllForUser(user.getId(), Instant.now());
@@ -164,34 +184,6 @@ public class AuthService {
     auditService.registrar(atorTipoDe(user), user.getId(), "senha_alterada", "sessao",
         null, null);
     return session;
-  }
-
-  private void requirePasswordChangeBudget(User user) {
-    Deque<Instant> failures = passwordChangeFailures.get(user.getId());
-    if (failures == null) {
-      return;
-    }
-    Instant cutoff = Instant.now().minus(PASSWORD_CHANGE_WINDOW);
-    synchronized (failures) {
-      while (!failures.isEmpty() && failures.peekFirst().isBefore(cutoff)) {
-        failures.pollFirst();
-      }
-      if (failures.size() >= MAX_PASSWORD_CHANGE_FAILURES) {
-        auditService.registrar(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
-            "sessao", null, null, Map.of("motivo", "limite_tentativas"),
-            AuditResultado.NEGADO);
-        throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "muitas_tentativas",
-            "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
-      }
-    }
-  }
-
-  private void recordPasswordChangeFailure(UUID userId) {
-    Deque<Instant> failures =
-        passwordChangeFailures.computeIfAbsent(userId, id -> new ArrayDeque<>());
-    synchronized (failures) {
-      failures.addLast(Instant.now());
-    }
   }
 
   private void revoke(RefreshToken stored) {

@@ -28,6 +28,7 @@ public final class PrivacyDtos {
       Instant consentRevokedAt,
       Instant deletionRequestedAt,
       Instant purgeAfter,
+      Instant dischargedAt,
       String privacyContactEmail,
       boolean privacyContactConfigured) {
   }
@@ -83,7 +84,8 @@ public final class PrivacyDtos {
       Instant updatedAt) {
   }
 
-  public record LinkedDoctor(UUID id, String name, String crm, String crmUf) {
+  public record LinkedDoctor(
+      UUID id, String name, String crm, String crmUf, Instant dischargedAt) {
   }
 
   public record Consent(

@@ -8,6 +8,7 @@ import br.com.oncotimeline.domain.AuditResultado;
 import br.com.oncotimeline.domain.ConsentRecord;
 import br.com.oncotimeline.domain.ConsentRecordRepository;
 import br.com.oncotimeline.domain.Doctor;
+import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.InviteStatus;
 import br.com.oncotimeline.domain.InviteToken;
 import br.com.oncotimeline.domain.InviteTokenRepository;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CadastroService {
 
   private final InviteTokenRepository inviteTokenRepository;
+  private final DoctorRepository doctorRepository;
   private final UserRepository userRepository;
   private final PatientRepository patientRepository;
   private final ConsentRecordRepository consentRecordRepository;
@@ -40,10 +42,12 @@ public class CadastroService {
   private final AuditService auditService;
 
   public CadastroService(InviteTokenRepository inviteTokenRepository,
+      DoctorRepository doctorRepository,
       UserRepository userRepository, PatientRepository patientRepository,
       ConsentRecordRepository consentRecordRepository, PasswordEncoder passwordEncoder,
       TermoConsentimentoService termoService, AuditService auditService) {
     this.inviteTokenRepository = inviteTokenRepository;
+    this.doctorRepository = doctorRepository;
     this.userRepository = userRepository;
     this.patientRepository = patientRepository;
     this.consentRecordRepository = consentRecordRepository;
@@ -65,7 +69,21 @@ public class CadastroService {
 
   @Transactional
   public CadastroDtos.CadastroResponse cadastrar(String token, CadastroDtos.PacienteCadastro request) {
-    InviteToken invite = findValidInvite(token);
+    // Lock doctor first (same order as invite/discharge/relink), then the
+    // invite row, so slot accounting and single-use acceptance serialize.
+    InviteToken located = findInvite(token);
+    Doctor lockedDoctor = doctorRepository.findByIdForUpdate(located.getDoctor().getId())
+        .orElseThrow(() -> conviteInvalido());
+    InviteToken invite = inviteTokenRepository.findByIdForUpdate(located.getId())
+        .orElseThrow(() -> conviteInvalido());
+    if (invite.getStatus() != InviteStatus.PENDENTE
+        || invite.getExpiraEm().isBefore(Instant.now())) {
+      if (invite.getStatus() == InviteStatus.PENDENTE) {
+        invite.setStatus(InviteStatus.EXPIRADO);
+        inviteTokenRepository.save(invite);
+      }
+      throw conviteInvalido();
+    }
     validarConsentimento(request);
 
     if (userRepository.existsByEmailIgnoreCase(request.email())) {
@@ -80,7 +98,7 @@ public class CadastroService {
     user.setAtivo(true);
     userRepository.save(user);
 
-    Doctor doctor = invite.getDoctor();
+    Doctor doctor = lockedDoctor;
     Patient patient = new Patient();
     patient.setUser(user);
     patient.setDoctor(doctor);

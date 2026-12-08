@@ -62,7 +62,7 @@ class LabAlertServiceTest {
   void setup() {
     lenient().when(patientAccessGuard.status(any()))
         .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
-    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
+    lenient().when(patientAccessGuard.hasProcessingConsent(any())).thenReturn(true);
     service = new LabAlertService(
         labAlertRepository, labResultRepository, doctorRepository, patientRepository,
         patientAccessGuard, auditService);

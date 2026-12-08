@@ -39,6 +39,8 @@ Fontes mínimas:
 - `/api/health` após deploy e monitoramento externo, quando existir;
 - relatos de paciente/médico pelo canal de privacidade/suporte;
 - auditoria (`audit_log`) para acessos/mutações incomuns;
+- picos de 429/503 de auth e crescimento de `auth_attempt_failures`
+  (só hashes de identificador/IP; nunca tentar reverter para e-mail/IP);
 - GitHub Actions/deploy e eventos AWS CloudTrail;
 - falhas de extração, fila parada ou alertas laboratoriais inconsistentes.
 

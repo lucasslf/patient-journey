@@ -437,3 +437,46 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   verificados; runbook de onboarding mantém reset assistido pelo operador.
 - **Sem migração:** `refresh_tokens` não muda; sessões antigas em
   `sessionStorage` são descartadas e exigem novo login após o deploy.
+
+## Fase 6, fatia 4 — arquivamento/vagas e limitador compartilhado (2026-12-08)
+
+- **Arquivar (discharge):** médico arquiva paciente vinculado com
+  confirmação explícita (`POST /doctor/patients/{id}/discharge`). Acesso
+  clínico do médico termina imediatamente em perfil, documentos, eventos,
+  timeline, busca, relatórios e alertas; a vaga libera na hora; nada é
+  apagado e conta/dados/exportação/consentimento/exclusão do paciente
+  permanecem. `patients.doctor_id` mantém o par original e
+  `discharged_at`/`discharged_by_doctor_id` registram o arquivamento
+  (constraint exige o próprio médico vinculado). Lista mostra só
+  placeholder mínimo arquivado, sem contagens/alertas/detalhes clínicos.
+- **Precedência vaga × privacidade:** revogar consentimento ou pedir
+  exclusão antes de arquivar mantém a vaga ocupada até a purga e o
+  arquivamento é recusado (409) — arquivar não contorna a regra. Arquivar
+  antes libera a vaga de forma definitiva para esse vínculo, mesmo se o
+  paciente revogar/pedir exclusão depois.
+- **Revincular:** só o mesmo médico, com confirmação, vaga livre,
+  consentimento ativo e sem pedido de exclusão; outro médico recebe 403 e
+  nunca "assume" paciente arquivado. Decisões de vaga (convite, cadastro,
+  arquivar, revincular) travam a linha do médico; trigger
+  `check_doctor_slots` conta só pacientes não arquivados + convites
+  pendentes e também barra revinculação sem vaga no banco.
+- **Processamento após arquivar:** upload/extração/confirmação são do
+  paciente e seguem sob consentimento ativo; extração pendente pode
+  terminar. Alertas podem ser reconciliados, mas ficam invisíveis ao
+  médico até uma revinculação válida. Paciente vê aviso factual de vínculo
+  encerrado, sem linguagem de interpretação/alerta/relatório.
+- **Limitador compartilhado:** falhas de login e de senha atual na troca de
+  senha são linhas em `auth_attempt_failures` (banco, todas as tasks da
+  API), com chave SHA-256 de escopo + identificador/IP — e-mail, IP, senha
+  e PHI nunca são gravados/logados; auditoria de falha de login não carrega
+  mais o e-mail. Limites/15 min: login 10 por identificador e 30 por IP;
+  troca de senha 5 por usuário e 20 por IP. Sucesso limpa o balde do
+  identificador/usuário (não o de IP). Check/record/reset usam transação
+  `REQUIRES_NEW` (falha persiste apesar do rollback do login) e advisory
+  lock por balde serializa concorrência. Limpeza limitada poda expirados
+  por balde e em lote horário. **Fail-closed:** se o limitador estiver
+  indisponível, login/troca retornam 503 em vez de seguir sem limite.
+- **IP do cliente:** atrás de CloudFront+ALB o endereço remoto é interno.
+  CloudFront encaminha `CloudFront-Viewer-Address` em `/api/*` e o ECS
+  fixa `AUTH_TRUST_VIEWER_ADDRESS_HEADER=true`; sem esse opt-in o header é
+  ignorado. `X-Forwarded-For` nunca é confiável (cliente pode anexar).

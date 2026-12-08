@@ -82,7 +82,8 @@ and timestamp in the operational log — never the password or hash.
 
 ```sql
 SELECT d.id AS doctor_id, u.email, u.papel, u.ativo,
-       (SELECT count(*) FROM patients p WHERE p.doctor_id = d.id)
+       (SELECT count(*) FROM patients p
+         WHERE p.doctor_id = d.id AND p.discharged_at IS NULL)
          AS linked_patients,
        (SELECT count(*) FROM invite_tokens i
          WHERE i.doctor_id = d.id
@@ -95,8 +96,11 @@ WHERE lower(u.email) = lower(:doctor_email);
 
 Expected for a new doctor: `papel = MEDICO`, `ativo = true`,
 `linked_patients = 0`, `pending_invites = 0`. Occupied slots are linked
-patients plus unexpired pending invites; the pilot limit is 5. Revoked or
-deletion-requested patients keep occupying a slot until account purge.
+patients plus unexpired pending invites; the pilot limit is 5. Discharged
+(archived) patients free their slot immediately and can only be relinked by
+the same doctor when a slot is free and consent is active. Revoked or
+deletion-requested patients who were not discharged first keep occupying a
+slot until account purge, and discharge is refused for them.
 
 2. Log in to the doctor web app for that environment and confirm the
    dashboard shows the correct doctor, zero patients, and 0/5 slots.
@@ -116,11 +120,10 @@ link for a replacement patient. Re-check slot usage after creation
 
 ## Password rotation / reset limitations
 
-There is currently no self-service password change, forgot-password flow,
-or forced change on first login. Until one exists:
-
-- Treat the operator-generated password as a pilot blocker to review with
-  the doctors/security owner, not as a finished onboarding flow.
+Authenticated password change exists (doctor dashboard / patient privacy);
+there is still no forgot-password e-mail flow or forced change on first
+login, so the doctor must replace the operator-generated password on first
+login and assisted reset remains an operator procedure:
 - For a suspected compromise, disable the account first
   (`users.ativo = FALSE`) and revoke refresh tokens for that user, then
   generate a new hash with the tool above and update `users.senha_hash`

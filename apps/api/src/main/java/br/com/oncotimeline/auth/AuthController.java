@@ -23,17 +23,20 @@ public class AuthController {
 
   private final AuthService authService;
   private final AuthCookieManager cookies;
+  private final AuthClientAddressResolver clientAddresses;
 
-  public AuthController(AuthService authService, AuthCookieManager cookies) {
+  public AuthController(AuthService authService, AuthCookieManager cookies,
+      AuthClientAddressResolver clientAddresses) {
     this.authService = authService;
     this.cookies = cookies;
+    this.clientAddresses = clientAddresses;
   }
 
   @PostMapping("/login")
   public ResponseEntity<AuthDtos.TokenResponse> login(
       @Valid @RequestBody AuthDtos.LoginRequest request, HttpServletRequest httpRequest) {
     cookies.requireAllowedOrigin(httpRequest);
-    AuthService.IssuedSession session = authService.login(request);
+    AuthService.IssuedSession session = authService.login(request, clientAddresses.resolve(httpRequest));
     return withSessionCookie(session);
   }
 
@@ -64,7 +67,8 @@ public class AuthController {
       HttpServletRequest httpRequest) {
     cookies.requireAllowedOrigin(httpRequest);
     AuthService.IssuedSession session =
-        authService.changePassword(SecurityUtils.currentUserId(), request);
+        authService.changePassword(SecurityUtils.currentUserId(), request,
+            clientAddresses.resolve(httpRequest));
     return withSessionCookie(session);
   }
 

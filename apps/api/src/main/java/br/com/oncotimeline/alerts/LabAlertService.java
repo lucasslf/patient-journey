@@ -79,7 +79,10 @@ public class LabAlertService {
         && document.getStatus() != DocumentStatus.CONFIRMED) {
       return;
     }
-    if (!patientAccessGuard.isActive(document.getPatient())) {
+    // Discharge does not stop patient-owned processing or alert
+    // reconciliation; it only makes alerts invisible to the doctor until a
+    // same-doctor relink. Consent revocation/deletion still stops it.
+    if (!patientAccessGuard.hasProcessingConsent(document.getPatient())) {
       return;
     }
     List<LabResult> labResults =

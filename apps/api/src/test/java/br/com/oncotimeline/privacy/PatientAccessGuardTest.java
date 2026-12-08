@@ -2,6 +2,7 @@ package br.com.oncotimeline.privacy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.common.ApiException;
@@ -32,6 +33,18 @@ class PatientAccessGuardTest {
         () -> guard.requireDoctorAccess(patient)).getCodigo());
     assertEquals("consent_revoked", assertThrows(ApiException.class,
         () -> guard.requireProcessingConsent(patient)).getCodigo());
+
+    // Discharge first: doctor access ends, patient processing continues.
+    Patient discharged = new Patient();
+    discharged.setId(UUID.randomUUID());
+    discharged.setDischargedAt(Instant.now());
+    when(consentRecordRepository.existsByPatientIdAndRevogadoEmIsNull(discharged.getId()))
+        .thenReturn(true);
+    assertEquals(PatientAccessGuard.AccessStatus.DISCHARGED, guard.status(discharged));
+    assertEquals("patient_discharged", assertThrows(ApiException.class,
+        () -> guard.requireDoctorAccess(discharged)).getCodigo());
+    assertTrue(guard.hasProcessingConsent(discharged));
+    guard.requireProcessingConsent(discharged);
 
     patient.setDeletionRequestedAt(Instant.now());
     assertEquals(PatientAccessGuard.AccessStatus.DELETION_REQUESTED, guard.status(patient));

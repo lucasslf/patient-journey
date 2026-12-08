@@ -219,8 +219,101 @@ public class DoctorPatientService {
     return new DoctorDtos.SearchResult(documents, events);
   }
 
+  /**
+   * Discharge/archive a linked patient. Frees the slot and ends doctor
+   * clinical access immediately; deletes nothing and leaves every patient
+   * right intact. Idempotent. Refused after consent revocation/deletion
+   * request: those patients keep occupying the slot until purge, so
+   * discharge cannot be used to evade that rule.
+   */
+  @Transactional
+  public DoctorDtos.PatientSummary dischargePatient(
+      UUID doctorUserId, UUID patientId, DoctorDtos.LinkChangeRequest request) {
+    requireConfirmation(request);
+    Doctor doctor = lockDoctor(doctorUserId);
+    Patient patient = lockOwnPatient(doctor, patientId);
+    if (patient.getDischargedAt() != null) {
+      return summary(patient);
+    }
+    PatientAccessGuard.AccessStatus status = patientAccessGuard.status(patient);
+    if (status != PatientAccessGuard.AccessStatus.ACTIVE) {
+      throw new ApiException(HttpStatus.CONFLICT, "privacy_access_blocked",
+          "Não é possível arquivar enquanto o acesso está bloqueado por privacidade; "
+              + "a vaga permanece ocupada até a purga.");
+    }
+    patient.setDischargedAt(Instant.now());
+    patient.setDischargedByDoctor(doctor);
+    patientRepository.saveAndFlush(patient);
+    auditService.registrar(AtorTipo.MEDICO, doctorUserId, "doctor_patient.discharged",
+        "patient", patient.getId().toString(), patient,
+        Map.of("slotFreed", true), AuditResultado.OK);
+    return summary(patient);
+  }
+
+  /**
+   * Relink a discharged patient to the same doctor only. Requires a free
+   * slot and active consent with no deletion request; another doctor can
+   * never claim the patient through discharge. Idempotent when active.
+   */
+  @Transactional
+  public DoctorDtos.PatientSummary relinkPatient(
+      UUID doctorUserId, UUID patientId, DoctorDtos.LinkChangeRequest request) {
+    requireConfirmation(request);
+    Doctor doctor = lockDoctor(doctorUserId);
+    Patient patient = lockOwnPatient(doctor, patientId);
+    if (patient.getDischargedAt() == null) {
+      if (!patientAccessGuard.isActive(patient)) {
+        throw new ApiException(HttpStatus.CONFLICT, "privacy_access_blocked",
+            "O vínculo não pode ser reativado enquanto o acesso está bloqueado "
+                + "por privacidade.");
+      }
+      return summary(patient);
+    }
+    if (!patientAccessGuard.hasProcessingConsent(patient)) {
+      throw new ApiException(HttpStatus.CONFLICT, "privacy_access_blocked",
+          "O vínculo só pode ser reativado com consentimento ativo e sem "
+              + "solicitação de exclusão.");
+    }
+    if (slotUsage(doctor).occupied() >= maxSlotsPerDoctor) {
+      throw new ApiException(HttpStatus.CONFLICT, "limite_vagas",
+          "Você já ocupa as 5 vagas do piloto.");
+    }
+    patient.setDischargedAt(null);
+    patient.setDischargedByDoctor(null);
+    patientRepository.saveAndFlush(patient);
+    auditService.registrar(AtorTipo.MEDICO, doctorUserId, "doctor_patient.relinked",
+        "patient", patient.getId().toString(), patient,
+        Map.of("slotOccupied", true), AuditResultado.OK);
+    return summary(patient);
+  }
+
+  private void requireConfirmation(DoctorDtos.LinkChangeRequest request) {
+    if (request == null || !Boolean.TRUE.equals(request.confirm())) {
+      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "confirmation_required",
+          "Confirme a alteração do vínculo.");
+    }
+  }
+
+  private Doctor lockDoctor(UUID doctorUserId) {
+    Doctor doctor = findDoctor(doctorUserId);
+    return doctorRepository.findByIdForUpdate(doctor.getId())
+        .orElseThrow(() -> new IllegalStateException(
+            "Doctor user without profile: " + doctorUserId));
+  }
+
+  private Patient lockOwnPatient(Doctor doctor, UUID patientId) {
+    Patient patient = patientRepository.findByIdForUpdate(patientId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "patient_not_found",
+            "Paciente não encontrado."));
+    if (!patient.getDoctor().getId().equals(doctor.getId())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "access_denied",
+          "Você não tem acesso a este recurso.");
+    }
+    return patient;
+  }
+
   private DoctorDtos.SlotUsage slotUsage(Doctor doctor) {
-    long linked = patientRepository.countByDoctorId(doctor.getId());
+    long linked = patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId());
     long pending = inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(
         doctor.getId(), InviteStatus.PENDENTE, Instant.now());
     long occupied = linked + pending;
@@ -232,12 +325,14 @@ public class DoctorPatientService {
   private DoctorDtos.PatientSummary summary(Patient patient) {
     PatientAccessGuard.AccessStatus accessStatus = patientAccessGuard.status(patient);
     if (accessStatus != PatientAccessGuard.AccessStatus.ACTIVE) {
-      // Minimal placeholder: identity + privacy state + occupied slot only.
-      // No demographics, diagnosis, treatment, counts, alerts, or activity.
+      // Minimal placeholder: identity + link/privacy state only. No
+      // demographics, diagnosis, treatment, counts, alerts, or activity.
+      // Discharged placeholders exist only so the same doctor can relink.
       return new DoctorDtos.PatientSummary(
           patient.getId(), patient.getNome(), accessStatus.name().toLowerCase(),
           null, null, null, null, null, null,
-          0, 0, 0, 0, 0, null, null, patient.getCriadoEm());
+          0, 0, 0, 0, 0, null, null, patient.getCriadoEm(),
+          patient.getDischargedAt());
     }
     Counts counts = counts(patient);
     return new DoctorDtos.PatientSummary(
@@ -257,7 +352,8 @@ public class DoctorPatientService {
         counts.activeAlertCount(),
         counts.lastDocumentAt(),
         counts.lastActivityAt(),
-        patient.getCriadoEm());
+        patient.getCriadoEm(),
+        patient.getDischargedAt());
   }
 
   private DoctorDtos.ClinicalProfile profile(Patient patient) {

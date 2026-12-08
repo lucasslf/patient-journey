@@ -111,7 +111,9 @@ export interface PatientProfile {
   diagnosticoInformado: string | null;
   medicoAssistente: string | null;
   servicoReferencia: string | null;
-  medico: { id: string; nome: string };
+  medico: { id: string; nome: string } | null;
+  doctorLinkStatus: "active" | "discharged";
+  dischargedAt: string | null;
 }
 
 export interface DocumentSummary {
@@ -254,6 +256,7 @@ export interface PrivacyStatus {
   consentRevokedAt: string | null;
   deletionRequestedAt: string | null;
   purgeAfter: string | null;
+  dischargedAt: string | null;
   privacyContactEmail: string | null;
   privacyContactConfigured: boolean;
 }

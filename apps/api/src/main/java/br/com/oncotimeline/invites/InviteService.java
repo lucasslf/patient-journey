@@ -20,9 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Convites individualizados (US-01, RF-01/RF-02). Um convite por vaga; o
- * limite é de 5 vagas por médico (pacientes vinculados + convites pendentes
- * e não expirados). O link com o token em claro é devolvido uma única vez,
- * na criação — o banco guarda só o hash.
+ * limite é de 5 vagas por médico (pacientes não arquivados + convites
+ * pendentes e não expirados). Slot decisions lock the doctor row so
+ * invite/registration/discharge/relink races serialize. O link com o token
+ * em claro é devolvido uma única vez, na criação — o banco guarda só o hash.
  */
 @Service
 public class InviteService {
@@ -51,7 +52,7 @@ public class InviteService {
 
   @Transactional
   public InviteDtos.ConviteCriado criarConvite(UUID doctorUserId) {
-    Doctor doctor = findDoctor(doctorUserId);
+    Doctor doctor = lockDoctor(doctorUserId);
     if (vagasOcupadas(doctor.getId()) >= maxSlotsPerDoctor) {
       throw new ApiException(HttpStatus.CONFLICT, "limite_vagas",
           "Você já ocupa as 5 vagas do piloto.");
@@ -93,7 +94,7 @@ public class InviteService {
    */
   @Transactional
   public InviteDtos.ConviteCriado reemitirConvite(UUID doctorUserId, UUID inviteId) {
-    Doctor doctor = findDoctor(doctorUserId);
+    Doctor doctor = lockDoctor(doctorUserId);
     InviteToken antigo = findOwnInvite(doctorUserId, inviteId);
     revogar(antigo);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "convite.revogado", "convite",
@@ -125,7 +126,7 @@ public class InviteService {
   }
 
   private long vagasOcupadas(UUID doctorId) {
-    long pacientes = patientRepository.countByDoctorId(doctorId);
+    long pacientes = patientRepository.countByDoctorIdAndDischargedAtIsNull(doctorId);
     long pendentes = inviteTokenRepository
         .countByDoctorIdAndStatusAndExpiraEmAfter(doctorId, InviteStatus.PENDENTE,
             Instant.now());
@@ -140,6 +141,13 @@ public class InviteService {
     invite.setStatus(InviteStatus.REVOGADO);
     invite.setRevogadoEm(Instant.now());
     inviteTokenRepository.save(invite);
+  }
+
+  private Doctor lockDoctor(UUID doctorUserId) {
+    Doctor doctor = findDoctor(doctorUserId);
+    return doctorRepository.findByIdForUpdate(doctor.getId())
+        .orElseThrow(() -> new IllegalStateException(
+            "Usuário médico sem perfil: " + doctorUserId));
   }
 
   private Doctor findDoctor(UUID doctorUserId) {

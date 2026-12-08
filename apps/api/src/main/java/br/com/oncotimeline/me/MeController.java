@@ -9,6 +9,7 @@ import br.com.oncotimeline.domain.PatientRepository;
 import br.com.oncotimeline.domain.SexoPaciente;
 import br.com.oncotimeline.security.SecurityUtils;
 import br.com.oncotimeline.security.UserPrincipal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +55,11 @@ public class MeController {
         patient.getDataNascimento(), patient.getSexo(), patient.getTelefone(),
         patient.getEmail(), patient.getCidade(), patient.getDiagnosticoInformado(),
         patient.getMedicoAssistente(), patient.getServicoReferencia(),
-        new MedicoResumo(patient.getDoctor().getId(), patient.getDoctor().getNome())));
+        patient.getDischargedAt() == null
+            ? new MedicoResumo(patient.getDoctor().getId(), patient.getDoctor().getNome())
+            : null,
+        patient.getDischargedAt() == null ? "active" : "discharged",
+        patient.getDischargedAt()));
   }
 
   private static String principalEmail(Doctor doctor) {
@@ -77,7 +82,9 @@ public class MeController {
       String diagnosticoInformado,
       String medicoAssistente,
       String servicoReferencia,
-      MedicoResumo medico) {
+      MedicoResumo medico,
+      String doctorLinkStatus,
+      Instant dischargedAt) {
   }
 
   public record MedicoResumo(UUID id, String nome) {
