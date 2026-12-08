@@ -26,6 +26,7 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 .consent-text:focus-visible {
   outline: 3px solid #7fb8aa;
   outline-offset: 2px;
@@ -66,6 +67,9 @@ select:focus-visible,
 }
 
 .app-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-weight: 600;
   text-decoration: none;
 }
@@ -162,7 +166,8 @@ legend {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   min-height: 44px;
   border: 1px solid #aebdb4;

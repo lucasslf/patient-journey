@@ -142,3 +142,88 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 
   alarm_actions = [aws_sns_topic.alarms.arn]
 }
+
+# Memória ECS: o crash-loop OOM de 2026-12-08 apareceu como CPU alta;
+# memória alta é o sinal direto.
+resource "aws_cloudwatch_metric_alarm" "api_memory" {
+  count = var.api_service_name != "" ? 1 : 0
+
+  alarm_name          = "${var.project}-${var.environment}-api-memoria-alta"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "MemoryUtilization"
+  namespace           = "AWS/ECS"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 85
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    ClusterName = var.ecs_cluster_name
+    ServiceName = var.api_service_name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "web_memory" {
+  count = var.web_service_name != "" ? 1 : 0
+
+  alarm_name          = "${var.project}-${var.environment}-web-memoria-alta"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "MemoryUtilization"
+  namespace           = "AWS/ECS"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 85
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    ClusterName = var.ecs_cluster_name
+    ServiceName = var.web_service_name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}
+
+# Extração parada/falhando: erros da Lambda e mensagens na DLQ.
+resource "aws_cloudwatch_metric_alarm" "worker_errors" {
+  count = var.worker_function_name != "" ? 1 : 0
+
+  alarm_name          = "${var.project}-${var.environment}-worker-erros"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Errors"
+  namespace           = "AWS/Lambda"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 3
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = var.worker_function_name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "extraction_dlq_depth" {
+  count = var.extraction_dlq_name != "" ? 1 : 0
+
+  alarm_name          = "${var.project}-${var.environment}-extracao-dlq"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  namespace           = "AWS/SQS"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    QueueName = var.extraction_dlq_name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}

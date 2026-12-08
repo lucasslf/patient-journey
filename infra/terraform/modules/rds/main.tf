@@ -70,6 +70,7 @@ resource "aws_db_instance" "main" {
   auto_minor_version_upgrade = true
   deletion_protection        = var.deletion_protection
   skip_final_snapshot        = false
+  copy_tags_to_snapshot      = true
   final_snapshot_identifier  = "${var.project}-${var.environment}-db-final"
 
   tags = { Name = "${var.project}-${var.environment}-db" }

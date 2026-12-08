@@ -39,3 +39,14 @@ variable "db_instance_id" {
 variable "alb_arn_suffix" {
   type = string
 }
+
+variable "worker_function_name" {
+  description = "Vazio enquanto o worker não estiver ativado."
+  type        = string
+  default     = ""
+}
+
+variable "extraction_dlq_name" {
+  type    = string
+  default = ""
+}

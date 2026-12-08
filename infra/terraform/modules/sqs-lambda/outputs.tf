@@ -18,3 +18,7 @@ output "worker_function_name" {
   description = "Vazio enquanto o worker não estiver ativado."
   value       = var.enable_worker ? aws_lambda_function.worker[0].function_name : ""
 }
+
+output "dlq_name" {
+  value = aws_sqs_queue.dlq.name
+}

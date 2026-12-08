@@ -488,3 +488,35 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   2026-12-08 e o mesmo apply já tinha destruído os serviços ECS, deixando
   staging fora do ar). Guard no CI:
   `infra/terraform/scripts/check-cloudfront-forwarded-headers.py`.
+
+## Fase 6, fatia 5 — ensaio do piloto e codificação da role de deploy (2026-12-08)
+
+- **Ensaio sintético no CI:** `PilotRehearsalE2ETest` roda a API real
+  contra PostgreSQL (serviço do CI) com storage/fila falsos e fixture
+  claramente sintética: convite → cadastro/consentimento → login por
+  cookie → upload → extração stub → confirmação → evento/timeline →
+  revisão/alerta do médico → relatório PDF/PNG → exportação →
+  revogar/reconsentir → arquivar/revincular → troca de senha, com
+  asserções de cegueira do paciente. Sem usuário clínico falso em staging
+  e sem PHI real. Playwright ficou fora: o ensaio de API cobre o contrato;
+  QA visual/teclado/leitor de tela é checklist manual pré-piloto.
+- **Role de deploy codificada:** as permissões adicionadas à mão na IAM
+  (retenção zero do Bedrock, event source mappings da Lambda, origin
+  request policies do CloudFront) vivem em
+  `infra/iam/github-deploy-policy-additions.json`, referenciadas em
+  `docs/deploy.md` e protegidas por guard no CI contra remoção/alargamento
+  silencioso. Recurso `*` só onde a AWS exige (retenção Bedrock e
+  `ListOriginRequestPolicies`).
+- **Backup/restore:** `docs/backup-restore.md` registra o que o Terraform
+  realmente liga (RDS PITR com retenção de 7 dias, versionamento S3,
+  state versionado) e os limites (single-AZ, sem cross-region, RTO não
+  medido). Alarmes de memória ECS, erros da Lambda e profundidade da DLQ
+  foram adicionados porque o runbook já os listava como fonte de detecção.
+- **Acessibilidade:** alvos de toque do app do médico sobem para ≥44px
+  (botões, inputs, navegação), foco visível cobre textarea nos dois apps,
+  e testes estáticos guardam essas regras. Contraste/labels já seguiam o
+  padrão das fatias anteriores; QA manual continua no checklist.
+- **Go/no-go:** `docs/pilot-readiness.md` separa engenharia entregue dos
+  bloqueadores externos (respostas dos médicos, revisão jurídica LGPD,
+  domínio/caixa de privacidade, reset por e-mail, contatos/drill, médicos
+  verem o produto, hold de produção).

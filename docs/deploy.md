@@ -34,6 +34,13 @@ aws dynamodb create-table --table-name oncotimeline-terraform-lock \
   --attribute-definitions AttributeName=LockID,AttributeType=S \
   --key-schema AttributeName=LockID,KeyType=HASH \
   --billing-mode PAY_PER_REQUEST --region sa-east-1
+# Endurecer o bucket de state (conferir também em conta já existente):
+aws s3api put-public-access-block --bucket oncotimeline-terraform-state \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-encryption --bucket oncotimeline-terraform-state \
+  --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 ```
 
 Se quiser outro nome de bucket, trocar em
@@ -49,11 +56,18 @@ Criar na AWS uma role com:
   SQS/Lambda, CloudFront, CloudWatch, SNS, Secrets Manager, IAM
   `PassRole` para as roles do ECS/Lambda). Começar com uma política
   restrita ao projeto (recursos com prefixo `oncotimeline-*`).
-- Para o worker de extração (staging): `bedrock:PutAccountDataRetention` e
-  `bedrock:GetAccountDataRetention` na role de deploy (o pipeline fixa
-  `data_retention_mode = none` para a conta em `sa-east-1` e falha sem
-  confirmar), e acesso ao modelo Anthropic liberado na conta/região
-  (console do Bedrock → Model access / Marketplace, se exigido).
+- **Adições codificadas:** `infra/iam/github-deploy-policy-additions.json`
+  é a fonte das permissões que já precisaram ser adicionadas à mão na role
+  de deploy e não podem regredir num rebuild: retenção zero do Bedrock
+  (`bedrock:Put/GetAccountDataRetention`, recurso `*` — a API é de conta),
+  event source mappings da Lambda do worker (escopo
+  `event-source-mapping:*` na conta/região) e origin request policies do
+  CloudFront (CRUD escopado a `origin-request-policy/*` +
+  `cloudfront:ListOriginRequestPolicies` em `*`, que a AWS exige).
+  Substituir `<AWS_ACCOUNT_ID>` ao aplicar; não alargar além disso sem
+  registrar em `docs/decisions.md`. Acesso ao modelo Anthropic liberado na
+  conta/região continua pré-requisito do worker (console do Bedrock →
+  Model access / Marketplace, se exigido).
 - Anotar o ARN e colocar no secret `AWS_DEPLOY_ROLE_ARN`.
 
 ## 4. Primeiro deploy (staging)

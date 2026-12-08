@@ -1,0 +1,45 @@
+{
+    "Statement": [
+        {
+            "Action": [
+                "bedrock:PutAccountDataRetention",
+                "bedrock:GetAccountDataRetention"
+            ],
+            "Effect": "Allow",
+            "Resource": "*",
+            "Sid": "BedrockDataRetention"
+        },
+        {
+            "Action": [
+                "lambda:CreateEventSourceMapping",
+                "lambda:GetEventSourceMapping",
+                "lambda:UpdateEventSourceMapping",
+                "lambda:DeleteEventSourceMapping",
+                "lambda:TagResource",
+                "lambda:UntagResource",
+                "lambda:ListTags"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:lambda:sa-east-1:<AWS_ACCOUNT_ID>:event-source-mapping:*",
+            "Sid": "LambdaEventSourceMappings"
+        },
+        {
+            "Action": [
+                "cloudfront:CreateOriginRequestPolicy",
+                "cloudfront:GetOriginRequestPolicy",
+                "cloudfront:UpdateOriginRequestPolicy",
+                "cloudfront:DeleteOriginRequestPolicy"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-request-policy/*",
+            "Sid": "CloudFrontOriginRequestPolicies"
+        },
+        {
+            "Action": "cloudfront:ListOriginRequestPolicies",
+            "Effect": "Allow",
+            "Resource": "*",
+            "Sid": "CloudFrontListOriginRequestPolicies"
+        }
+    ],
+    "Version": "2012-10-17"
+}
