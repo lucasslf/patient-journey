@@ -367,3 +367,70 @@ test("event API client creates, updates, deletes, and lists timeline", async () 
     ],
   );
 });
+
+
+test("privacy client exports blob, revokes, reconsents, and clears session on delete", async () => {
+  const storage = new MemoryStorage();
+  const calls: Array<{ url: string; method: string; body: string | null }> = [];
+  const status = {
+    consentActive: true,
+    consentTermVersion: "2026-12-08-v2",
+    consentGrantedAt: "2026-12-08T12:00:00Z",
+    consentRevokedAt: null,
+    deletionRequestedAt: null,
+    purgeAfter: null,
+    privacyContactEmail: null,
+    privacyContactConfigured: false,
+  };
+  const client = new PatientApiClient({
+    storage,
+    fetchFn: async (input, init) => {
+      const url = String(input);
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : null,
+      });
+      if (url.endsWith("/auth/login")) return jsonResponse(tokens());
+      if (url.endsWith("/me/privacy")) return jsonResponse(status);
+      if (url.endsWith("/me/dados")) {
+        return new Response('{"documents":[]}', {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/me/revogar-consentimento")) {
+        return jsonResponse({ ...status, consentActive: false });
+      }
+      if (url.endsWith("/me/consentimento")) return jsonResponse(status);
+      if (url.endsWith("/me/conta")) {
+        return jsonResponse({
+          deletionRequestedAt: "2026-12-08T12:00:00Z",
+          purgeAfter: "2027-01-07T12:00:00Z",
+        });
+      }
+      throw new Error(`unexpected ${url}`);
+    },
+  });
+  await client.login("maria@example.com", "secret-password");
+  assert.equal((await client.privacyStatus()).privacyContactConfigured, false);
+  assert.equal(await (await client.exportData()).text(), '{"documents":[]}');
+  assert.equal((await client.revokeConsent()).consentActive, false);
+  await client.reconsent({ versao: "2026-12-08-v2", texto: "termo", hash: "hash-v2" });
+  await client.deleteAccount("secret-password", "EXCLUIR MINHA CONTA");
+  assert.equal(client.currentUser, null);
+  assert.equal(client.hasStoredSession, false);
+  assert.deepEqual(
+    calls.slice(1).map((call) => `${call.method} ${call.url}`),
+    [
+      "GET /api/me/privacy",
+      "GET /api/me/dados",
+      "POST /api/me/revogar-consentimento",
+      "POST /api/me/consentimento",
+      "DELETE /api/me/conta",
+    ],
+  );
+  assert.equal(
+    calls.at(-2)?.body,
+    JSON.stringify({ versaoTermo: "2026-12-08-v2", textoHash: "hash-v2", aceito: true }),
+  );
+});

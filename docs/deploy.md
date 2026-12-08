@@ -97,3 +97,9 @@ os revisores — sem isso, o job fica parado aguardando aprovação).
 Envelope do piloto: **$25–60/mês**. O maior item fixo é o NAT Gateway
 (~$32/mês em sa-east-1). O alarme de billing em **$60/mês** dispara
 e-mail via SNS. Se disparar: parar e diagnosticar antes de escalar.
+- **Canal de privacidade/LGPD:** domínio e caixa ainda não escolhidos.
+  Configurar `PRIVACY_CONTACT_EMAIL` no ambiente da API somente quando houver
+  canal real monitorado; vazio faz a UI dizer que o canal não foi publicado.
+  A purga de contas roda na API diariamente às 03:17 America/Sao_Paulo e
+  precisa das permissões S3 de listar versões e apagar objetos/versões do
+  bucket de documentos codificadas no Terraform.

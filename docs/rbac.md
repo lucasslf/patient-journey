@@ -97,3 +97,27 @@ Fase 0 já cobre o que é verificável sem ela — migração e contrato).
 - Um consentimento ativo por paciente (índice parcial único).
 - Limite de 5 vagas (trigger `check_doctor_slots`).
 - Convite `aceito` exige `patient_id` (CHECK).
+
+## Regras por endpoint (Fase 6, fatia 1 — direitos LGPD)
+
+| Endpoint | Papéis | Regra |
+|---|---|---|
+| `GET /me/privacy` | `paciente` | Só estado de privacidade do próprio paciente; contato só se configurado |
+| `GET /me/dados` | `paciente` | Exportação JSON do próprio paciente, sem dados só do médico/alertas/relatórios/flags |
+| `POST /me/revogar-consentimento` | `paciente` | Idempotente; bloqueia novos uploads/extração e acesso clínico do médico |
+| `POST /me/consentimento` | `paciente` | Reconsentimento explícito ao termo vigente; restaura acesso/processamento |
+| `DELETE /me/conta` | `paciente` | Senha + confirmação; bloqueia sessões/acesso do médico e agenda purga em 30 dias |
+
+Regras transversais da Fase 6:
+
+- Consentimento revogado ou exclusão solicitada bloqueia perfil clínico,
+  documentos, eventos, timeline, busca, relatórios e alertas do médico. A
+  lista do médico mostra só placeholder mínimo e a vaga segue ocupada até a
+  purga.
+- Worker não reivindica, conclui nem falha extração sem consentimento ativo e
+  sem pedido de exclusão. Reconsentimento reenfileira documentos pendentes.
+- Conta com exclusão solicitada é inativa: login, refresh e access token já
+  emitido deixam de autenticar.
+- Exportação não inclui segredos, chaves S3, auditoria, alertas, relatórios,
+  flags, complemento/comentário do médico, diagnóstico validado ou tratamento
+  atual.

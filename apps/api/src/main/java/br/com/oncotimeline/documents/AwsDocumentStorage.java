@@ -12,7 +12,11 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectVersionsRequest;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -97,6 +101,43 @@ public class AwsDocumentStorage implements DocumentStorage {
             .getObjectRequest(get)
             .build());
     return new PresignedDownload(presigned.url().toString(), Instant.now().plus(ttl));
+  }
+
+  @Override
+  public void deleteAllVersions(String storageKey) {
+    requireBucket();
+    String keyMarker = null;
+    String versionIdMarker = null;
+    boolean truncated;
+    do {
+      var page = s3Client().listObjectVersions(ListObjectVersionsRequest.builder()
+          .bucket(properties.bucket())
+          .prefix(storageKey)
+          .keyMarker(keyMarker)
+          .versionIdMarker(versionIdMarker)
+          .build());
+      var identifiers = new java.util.ArrayList<ObjectIdentifier>();
+      page.versions().stream()
+          .filter(version -> storageKey.equals(version.key()))
+          .forEach(version -> identifiers.add(ObjectIdentifier.builder()
+              .key(version.key()).versionId(version.versionId()).build()));
+      page.deleteMarkers().stream()
+          .filter(marker -> storageKey.equals(marker.key()))
+          .forEach(marker -> identifiers.add(ObjectIdentifier.builder()
+              .key(marker.key()).versionId(marker.versionId()).build()));
+      if (!identifiers.isEmpty()) {
+        var result = s3Client().deleteObjects(DeleteObjectsRequest.builder()
+            .bucket(properties.bucket())
+            .delete(Delete.builder().objects(identifiers).quiet(true).build())
+            .build());
+        if (result.hasErrors() && !result.errors().isEmpty()) {
+          throw new IllegalStateException("Could not delete every document object version");
+        }
+      }
+      truncated = Boolean.TRUE.equals(page.isTruncated());
+      keyMarker = page.nextKeyMarker();
+      versionIdMarker = page.nextVersionIdMarker();
+    } while (truncated);
   }
 
   private void requireBucket() {

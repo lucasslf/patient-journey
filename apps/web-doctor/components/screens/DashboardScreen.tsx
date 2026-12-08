@@ -45,13 +45,18 @@ export function DashboardScreen() {
   }
 
   const patients = data?.patients ?? [];
-  const documentCount = patients.reduce((sum, patient) => sum + patient.documentCount, 0);
-  const eventCount = patients.reduce((sum, patient) => sum + patient.eventCount, 0);
-  const awaiting = patients.reduce(
+  const activePatients = patients.filter((patient) => patient.accessStatus === "active");
+  const blockedPatients = patients.length - activePatients.length;
+  const documentCount = activePatients.reduce(
+    (sum, patient) => sum + patient.documentCount,
+    0,
+  );
+  const eventCount = activePatients.reduce((sum, patient) => sum + patient.eventCount, 0);
+  const awaiting = activePatients.reduce(
     (sum, patient) => sum + patient.awaitingOptionalCheckCount,
     0,
   );
-  const activeAlerts = patients.reduce(
+  const activeAlerts = activePatients.reduce(
     (sum, patient) => sum + patient.activeAlertCount,
     0,
   );
@@ -72,6 +77,12 @@ export function DashboardScreen() {
       </div>
 
       <ErrorNotice error={error} />
+      {blockedPatients > 0 ? (
+        <p className="notice" role="status">
+          {blockedPatients} paciente(s) listado(s) com acesso clínico bloqueado por
+          privacidade; os totais clínicos acima não incluem esses pacientes.
+        </p>
+      ) : null}
 
       <section className="stats" aria-label="Resumo">
         <div className="stat card">
@@ -84,7 +95,7 @@ export function DashboardScreen() {
         <div className="stat card">
           <span>Documentos</span>
           <strong>{data ? documentCount : "—"}</strong>
-          <small>nos pacientes listados</small>
+          <small>nos pacientes com acesso clínico ativo listados</small>
         </div>
         <div className="stat card">
           <span>Eventos</span>
@@ -94,7 +105,7 @@ export function DashboardScreen() {
         <div className="stat card stat-alert">
           <span>Alertas críticos ativos</span>
           <strong>{data ? activeAlerts : "—"}</strong>
-          <small>nos pacientes listados; selo vermelho ao lado do nome</small>
+          <small>nos pacientes com acesso clínico ativo listados; selo vermelho ao lado do nome</small>
         </div>
         <div className="stat card">
           <span>Conferência opcional</span>

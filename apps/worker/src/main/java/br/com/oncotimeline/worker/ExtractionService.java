@@ -45,7 +45,7 @@ public class ExtractionService {
     UUID claimToken = UUID.randomUUID();
     DocumentStore.Claim claim = store.claim(documentId, claimToken);
     switch (claim.outcome()) {
-      case ALREADY_DONE, IN_PROGRESS, NOT_READY, NOT_FOUND -> {
+      case ALREADY_DONE, IN_PROGRESS, NOT_READY, NOT_FOUND, BLOCKED_BY_PRIVACY -> {
         // Duplicate delivery, a peer worker holds the lease, or a poison
         // message: deleting the message is correct in every case. If the
         // lease holder dies, its own message redelivers after the

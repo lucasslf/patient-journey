@@ -60,6 +60,9 @@ public class JdbcDocumentStore implements DocumentStore {
           // PROCESSING (stale lease), FAILED (manual reprocess).
         }
       }
+      if (!privacyAllowsProcessing(connection, current.patientId())) {
+        return Claim.of(ClaimOutcome.BLOCKED_BY_PRIVACY);
+      }
       String sql = """
           UPDATE documents
              SET status = 'PROCESSING',
@@ -69,6 +72,12 @@ public class JdbcDocumentStore implements DocumentStore {
                  extraction_claimed_at = now()
            WHERE id = ?
              AND status IN ('RECEIVED', 'QUEUED', 'PROCESSING', 'FAILED')
+             AND EXISTS (
+               SELECT 1 FROM patients p
+               JOIN consent_records c ON c.patient_id = p.id
+               WHERE p.id = documents.patient_id
+                 AND p.deletion_requested_at IS NULL
+                 AND c.revogado_em IS NULL)
              AND (extraction_claim_token IS NULL
                   OR extraction_claimed_at < now() - (? * interval '1 second'))
           """;
@@ -105,6 +114,12 @@ public class JdbcDocumentStore implements DocumentStore {
                    extraction_claim_token = NULL,
                    extraction_claimed_at = NULL
              WHERE id = ? AND status = 'PROCESSING' AND extraction_claim_token = ?
+               AND EXISTS (
+                 SELECT 1 FROM patients p
+                 JOIN consent_records c ON c.patient_id = p.id
+                 WHERE p.id = documents.patient_id
+                   AND p.deletion_requested_at IS NULL
+                   AND c.revogado_em IS NULL)
             """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
           statement.setString(1, extraction.category().name());
@@ -150,6 +165,12 @@ public class JdbcDocumentStore implements DocumentStore {
                    extraction_claim_token = NULL,
                    extraction_claimed_at = NULL
              WHERE id = ? AND status = 'PROCESSING' AND extraction_claim_token = ?
+               AND EXISTS (
+                 SELECT 1 FROM patients p
+                 JOIN consent_records c ON c.patient_id = p.id
+                 WHERE p.id = documents.patient_id
+                   AND p.deletion_requested_at IS NULL
+                   AND c.revogado_em IS NULL)
             """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
           statement.setString(1, safeErrorMessage);
@@ -170,6 +191,21 @@ public class JdbcDocumentStore implements DocumentStore {
       }
     } catch (SQLException e) {
       throw new IllegalStateException("Could not record extraction failure", e);
+    }
+  }
+
+  private boolean privacyAllowsProcessing(Connection connection, UUID patientId)
+      throws SQLException {
+    String sql = """
+        SELECT 1 FROM patients p
+        JOIN consent_records c ON c.patient_id = p.id
+        WHERE p.id = ? AND p.deletion_requested_at IS NULL AND c.revogado_em IS NULL
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, patientId);
+      try (ResultSet rows = statement.executeQuery()) {
+        return rows.next();
+      }
     }
   }
 

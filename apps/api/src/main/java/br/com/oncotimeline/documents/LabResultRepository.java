@@ -12,4 +12,8 @@ public interface LabResultRepository extends JpaRepository<LabResult, UUID> {
   List<LabResult> findByDocumentIdIn(Collection<UUID> documentIds);
 
   void deleteByDocumentId(UUID documentId);
+
+  long countByPatientId(UUID patientId);
+
+  void deleteByPatientId(UUID patientId);
 }

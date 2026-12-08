@@ -371,7 +371,7 @@ paths:
                 properties:
                   versao:
                     type: string
-                    example: "2026-11-30-v1"
+                    example: "2026-12-08-v2"
                   texto:
                     type: string
                     description: Texto integral do termo, em pt-BR.
@@ -438,7 +438,7 @@ paths:
                     properties:
                       versaoTermo:
                         type: string
-                        example: "2026-11-30-v1"
+                        example: "2026-12-08-v2"
                       concedidoEm:
                         type: string
                         format: date-time
@@ -1682,6 +1682,112 @@ paths:
         '403': { $ref: '#/components/responses/AcessoNegado' }
         '404': { $ref: '#/components/responses/NaoEncontrado' }
 
+  /me/privacy:
+    get:
+      tags: [Eu]
+      summary: Estado de privacidade do paciente
+      operationId: privacyStatus
+      security: [{ bearerAuth: [] }]
+      x-papeis: [paciente]
+      responses:
+        '200':
+          description: Consentimento, exclusão e contato de privacidade configurado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivacyStatus' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+  /me/dados:
+    get:
+      tags: [Eu]
+      summary: Exporta dados do paciente em JSON
+      description: |
+        Download `no-store`, nome sem PHI. Inclui conta/perfil, consentimentos,
+        médico vinculado mínimo, documentos/dados objetivos/resultados,
+        eventos, timeline factual e links curtos para originais. Exclui
+        interpretação/conclusão, alertas, relatórios, flags, complemento do
+        médico, diagnóstico validado, tratamento atual, segredos e auditoria.
+        Limites explícitos retornam 422 em vez de truncar.
+      operationId: exportPatientData
+      security: [{ bearerAuth: [] }]
+      x-papeis: [paciente]
+      responses:
+        '200':
+          description: Arquivo JSON de portabilidade.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientDataExport' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '422': { $ref: '#/components/responses/DadosInvalidos' }
+  /me/revogar-consentimento:
+    post:
+      tags: [Eu]
+      summary: Revoga consentimento
+      description: |
+        Idempotente. Bloqueia novos uploads/extração e acesso clínico do
+        médico, preservando registros/auditoria e direitos do paciente.
+      operationId: revokeConsent
+      security: [{ bearerAuth: [] }]
+      x-papeis: [paciente]
+      responses:
+        '200':
+          description: Estado de privacidade após revogação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivacyStatus' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '409': { $ref: '#/components/responses/DadosInvalidos' }
+  /me/consentimento:
+    post:
+      tags: [Eu]
+      summary: Reconsente ao termo vigente
+      operationId: reconsent
+      security: [{ bearerAuth: [] }]
+      x-papeis: [paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReconsentRequest' }
+      responses:
+        '200':
+          description: Estado de privacidade após reconsentimento.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivacyStatus' }
+        '400': { $ref: '#/components/responses/DadosInvalidos' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '409': { $ref: '#/components/responses/DadosInvalidos' }
+        '422': { $ref: '#/components/responses/DadosInvalidos' }
+  /me/conta:
+    delete:
+      tags: [Eu]
+      summary: Solicita exclusão da conta
+      description: |
+        Exige senha atual e confirmação `EXCLUIR MINHA CONTA`. Bloqueia
+        sessões e acesso clínico do médico imediatamente; purga definitiva
+        fica agendada para 30 dias depois, ressalvadas retenções legais.
+      operationId: requestAccountDeletion
+      security: [{ bearerAuth: [] }]
+      x-papeis: [paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteAccountRequest' }
+      responses:
+        '200':
+          description: Exclusão solicitada e purga agendada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletionRequested' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/AcessoNegado' }
+        '422': { $ref: '#/components/responses/DadosInvalidos' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1906,7 +2012,7 @@ components:
           properties:
             versaoTermo:
               type: string
-              example: "2026-11-30-v1"
+              example: "2026-12-08-v2"
             textoHash:
               type: string
               description: SHA-256 hex do texto exibido ao paciente (deve ser o do termo vigente).
@@ -2244,16 +2350,79 @@ components:
         pendingInvites: { type: integer, format: int64 }
         occupied: { type: integer, format: int64 }
         available: { type: integer, format: int64 }
+
+    PatientAccessStatus:
+      type: string
+      enum: [active, consent_revoked, deletion_requested]
+    PrivacyStatus:
+      type: object
+      required: [consentActive, privacyContactConfigured]
+      properties:
+        consentActive: { type: boolean }
+        consentTermVersion: { type: string, nullable: true }
+        consentGrantedAt: { type: string, format: date-time, nullable: true }
+        consentRevokedAt: { type: string, format: date-time, nullable: true }
+        deletionRequestedAt: { type: string, format: date-time, nullable: true }
+        purgeAfter: { type: string, format: date-time, nullable: true }
+        privacyContactEmail: { type: string, format: email, nullable: true }
+        privacyContactConfigured: { type: boolean }
+    ReconsentRequest:
+      type: object
+      required: [versaoTermo, textoHash, aceito]
+      properties:
+        versaoTermo: { type: string, example: "2026-12-08-v2" }
+        textoHash: { type: string }
+        aceito: { type: boolean, enum: [true] }
+    DeleteAccountRequest:
+      type: object
+      required: [senha, confirmacao]
+      properties:
+        senha: { type: string, format: password }
+        confirmacao: { type: string, example: "EXCLUIR MINHA CONTA" }
+    DeletionRequested:
+      type: object
+      required: [deletionRequestedAt, purgeAfter]
+      properties:
+        deletionRequestedAt: { type: string, format: date-time }
+        purgeAfter: { type: string, format: date-time }
+    PatientDataExport:
+      type: object
+      description: |
+        Exportação estruturalmente cega ao material só do médico. Objetos
+        aninhados de documentos/eventos/timeline seguem os DTOs do paciente,
+        sem alertas, relatórios, flags ou complemento do médico.
+      required: [exportedAt, account, profile, linkedDoctor, consents, documents, manualEvents, timeline, privacy]
+      properties:
+        exportedAt: { type: string, format: date-time }
+        account: { type: object, additionalProperties: true }
+        profile: { type: object, additionalProperties: true }
+        linkedDoctor: { type: object, additionalProperties: true }
+        consents:
+          type: array
+          items: { type: object, additionalProperties: true }
+        documents:
+          type: array
+          items: { type: object, additionalProperties: true }
+        manualEvents:
+          type: array
+          items: { type: object, additionalProperties: true }
+        timeline:
+          type: array
+          items: { type: object, additionalProperties: true }
+        privacy: { $ref: '#/components/schemas/PrivacyStatus' }
     DoctorPatientSummary:
       type: object
-      required: [id, name, ageYears, sex, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, createdAt]
+      required: [id, name, accessStatus, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        ageYears: { type: integer, minimum: 0 }
+        accessStatus: { $ref: '#/components/schemas/PatientAccessStatus' }
+        ageYears: { type: integer, minimum: 0, nullable: true }
         sex:
-          $ref: '#/components/schemas/PatientSex'
-        city: { type: string }
+          allOf:
+            - $ref: '#/components/schemas/PatientSex'
+          nullable: true
+        city: { type: string, nullable: true }
         informedDiagnosis: { type: string, nullable: true }
         validatedDiagnosis: { type: string, nullable: true }
         currentTreatment: { type: string, nullable: true }
@@ -2286,10 +2455,11 @@ components:
           $ref: '#/components/schemas/SlotUsage'
     ClinicalProfile:
       type: object
-      required: [id, name, dateOfBirth, ageYears, sex, phone, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, relevantDocumentCount, reportDocumentCount, createdAt, updatedAt]
+      required: [id, name, accessStatus, dateOfBirth, ageYears, sex, phone, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, relevantDocumentCount, reportDocumentCount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        accessStatus: { $ref: '#/components/schemas/PatientAccessStatus' }
         dateOfBirth: { type: string, format: date }
         ageYears: { type: integer, minimum: 0 }
         sex:

@@ -24,6 +24,7 @@ for (const route of [
   "pt-BR/eventos/novo.html",
   "pt-BR/timeline.html",
   "pt-BR/jornada.html",
+  "pt-BR/privacidade.html",
 ]) {
   if (!existsSync(join(outDir, route))) {
     throw new Error(`Static export is missing out/${route}`);

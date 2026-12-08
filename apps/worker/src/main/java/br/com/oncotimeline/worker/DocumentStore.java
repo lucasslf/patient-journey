@@ -21,7 +21,9 @@ public interface DocumentStore {
     /** Upload never completed; a queue message should not exist. */
     NOT_READY,
     /** No such document (poison message). */
-    NOT_FOUND
+    NOT_FOUND,
+    /** Consent revoked or deletion requested; re-consent re-enqueues. */
+    BLOCKED_BY_PRIVACY
   }
 
   record Claim(ClaimOutcome outcome, WorkerDocument document) {

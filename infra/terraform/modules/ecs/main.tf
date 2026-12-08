@@ -153,6 +153,18 @@ resource "aws_iam_role_policy" "api_task" {
         Resource = ["${var.documents_bucket_arn}/*", "${var.reports_bucket_arn}/*"]
       },
       {
+        Sid    = "S3PurgaDocumentos"
+        Action = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Effect = "Allow"
+        Resource = ["${var.documents_bucket_arn}/*"]
+      },
+      {
+        Sid      = "S3ListarVersoesDocumentos"
+        Action   = ["s3:ListBucketVersions"]
+        Effect   = "Allow"
+        Resource = [var.documents_bucket_arn]
+      },
+      {
         Sid      = "SQSEnvioExtracao"
         Action   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
         Effect   = "Allow"

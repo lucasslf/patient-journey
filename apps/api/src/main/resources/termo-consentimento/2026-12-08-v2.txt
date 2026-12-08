@@ -1,0 +1,62 @@
+TERMO DE CONSENTIMENTO PARA COMPARTILHAMENTO DE DADOS DE SAÚDE
+Versão 2026-12-08-v2
+
+RASCUNHO — PENDENTE DE REVISÃO JURÍDICA. NÃO É TEXTO APROVADO PARA PILOTO.
+
+1. QUEM COLETA OS SEUS DADOS
+A plataforma OncoTimeline, operada no âmbito do projeto Patient Journey,
+coleta os dados que você informa no cadastro e os documentos que você envia.
+
+2. QUAIS DADOS E PARA QUÊ
+Dados de cadastro (nome, data de nascimento, sexo, telefone, e-mail e
+cidade), diagnóstico informado por você, médico assistente e serviço de
+referência, eventos que você registra e documentos e exames que você enviar.
+Esses dados são usados exclusivamente para organizar a sua jornada
+oncológica em uma linha do tempo e compartilhá-la com o seu médico
+responsável.
+
+3. LEITURA AUTOMÁTICA POR INTELIGÊNCIA ARTIFICIAL
+Para organizar os documentos, a plataforma pode enviar o conteúdo do
+documento a um serviço de inteligência artificial da Amazon Web Services
+(Amazon Bedrock) para classificar o documento e extrair dados objetivos,
+como datas, categorias e resultados laboratoriais. Os dados armazenados pela
+plataforma ficam na região AWS de São Paulo. A inferência do modelo usa um
+perfil global e pode ser processada fora do Brasil; portanto, o conteúdo do
+documento pode ser transferido internacionalmente para essa leitura. A
+configuração atual busca retenção zero pelo provedor para essa chamada, mas
+a base legal, os contratos e esta descrição precisam ser confirmados por
+revisão jurídica antes do piloto.
+
+4. COM QUEM OS DADOS SÃO COMPARTILHADOS
+Somente com o médico responsável pelo seu acompanhamento, indicado no
+convite que você recebeu, além do provedor de IA descrito acima para a
+leitura automática. Nenhum outro profissional ou clínica tem acesso aos seus
+dados clínicos pela plataforma.
+
+5. SEUS DIREITOS (LGPD, art. 18)
+Você pode, a qualquer momento e gratuitamente: confirmar a existência dos
+seus dados e acessá-los; corrigir dados incompletos ou desatualizados;
+exportar uma cópia dos seus dados; revogar este consentimento; e solicitar a
+eliminação dos seus dados. A revogação bloqueia novos envios, novas leituras
+automáticas e o acesso clínico do médico, sem apagar imediatamente os
+registros que precisam ser preservados. A solicitação de exclusão bloqueia o
+acesso à conta e agenda a purga definitiva após o prazo informado no app,
+ressalvadas retenções exigidas por lei ou necessárias para auditoria e
+segurança, conforme revisão jurídica. A revogação não afeta os tratamentos
+realizados antes dela.
+
+6. SEGURANÇA
+Os dados ficam armazenados no Brasil (AWS, região São Paulo), com
+criptografia em trânsito e em repouso, e acesso restrito a você e ao seu
+médico responsável, ressalvada a leitura automática descrita acima.
+
+7. CONTATO
+Dúvidas sobre privacidade e pedidos relacionados a este termo devem ser
+encaminhados ao canal de privacidade do projeto. Esse canal ainda precisa
+ser definido e publicado antes do piloto; nenhum endereço deve ser presumido
+a partir deste rascunho.
+
+Ao marcar "Li o termo de consentimento e autorizo o compartilhamento dos
+meus documentos com meu médico responsável", você declara que leu este
+termo e consente com o compartilhamento e com a leitura automática descritos
+acima, nos termos do art. 11, inciso I, da LGPD (Lei nº 13.709/2018).

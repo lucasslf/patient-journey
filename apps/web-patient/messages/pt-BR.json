@@ -131,7 +131,8 @@
     "verLinhaDoTempo": "Ver linha do tempo",
     "eventos": "Eventos",
     "registrosLinhaDoTempo": "Registros na linha do tempo",
-    "verJornada": "Ver jornada"
+    "verJornada": "Ver jornada",
+    "verPrivacidade": "Privacidade e meus dados"
   },
   "jornada": {
     "descricao": "Sua jornada em fases: investigação, diagnóstico, estadiamento, tratamento e seguimento.",
@@ -191,6 +192,39 @@
     "jornada": "Jornada",
     "linhaDoTempo": "Linha do tempo",
     "principal": "Navegação principal",
-    "sair": "Sair"
+    "sair": "Sair",
+    "privacidade": "Privacidade"
+  },
+  "privacidade": {
+    "titulo": "Privacidade e meus dados",
+    "descricao": "Baixe uma cópia dos seus dados, revise o consentimento ou solicite a exclusão da conta.",
+    "aviso": "Este aplicativo organiza documentos e registros. Ele não substitui a avaliação do seu médico.",
+    "consentimentoTitulo": "Consentimento",
+    "consentimentoAtivo": "Consentimento ativo desde {data} (versão {versao}).",
+    "consentimentoRevogado": "Consentimento revogado em {data}. Novos envios, novas leituras automáticas e o acesso clínico do médico estão bloqueados.",
+    "revogar": "Revogar consentimento",
+    "revogando": "Revogando…",
+    "revogarConfirmacao": "Revogar o consentimento? Novos envios e o acesso clínico do médico serão bloqueados. Seus registros não serão apagados imediatamente.",
+    "reconsentirTitulo": "Autorizar novamente",
+    "reconsentirDescricao": "Leia o termo vigente e confirme se quiser restaurar envios, leitura automática e acesso clínico do médico.",
+    "aceitoTermo": "Li o termo e autorizo novamente o compartilhamento e a leitura automática descritos nele.",
+    "reconsentir": "Autorizar novamente",
+    "reconsentindo": "Autorizando…",
+    "versaoTermo": "Versão do termo: {versao}",
+    "exportarTitulo": "Baixar meus dados",
+    "exportarDescricao": "Arquivo JSON com cadastro, consentimentos, documentos, dados objetivos lidos, resultados laboratoriais, eventos e links temporários para os arquivos originais enviados.",
+    "exportar": "Baixar meus dados (JSON)",
+    "exportando": "Preparando arquivo…",
+    "excluirTitulo": "Excluir minha conta",
+    "excluirDescricao": "A solicitação bloqueia o login e o acesso clínico do médico imediatamente. A purga definitiva fica agendada para 30 dias depois, ressalvadas retenções exigidas por lei ou necessárias para auditoria e segurança.",
+    "senha": "Senha atual",
+    "confirmacao": "Digite EXCLUIR MINHA CONTA",
+    "excluir": "Solicitar exclusão da conta",
+    "excluindo": "Solicitando exclusão…",
+    "exclusaoSolicitada": "Exclusão solicitada. O acesso foi bloqueado e a purga está agendada para {data}.",
+    "sair": "Sair",
+    "contatoTitulo": "Canal de privacidade",
+    "contato": "Contato de privacidade: {email}",
+    "contatoNaoPublicado": "O canal de privacidade ainda não foi publicado. Ele precisa ser definido antes do piloto."
   }
 }

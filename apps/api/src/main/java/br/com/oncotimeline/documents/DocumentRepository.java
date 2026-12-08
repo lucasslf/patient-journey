@@ -80,6 +80,13 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
 
   long countByPatientId(UUID patientId);
 
+  List<Document> findByPatientIdOrderByCreatedAtAscIdAsc(UUID patientId, Pageable pageable);
+
+  List<Document> findByPatientIdAndStatusInOrderByCreatedAtAscIdAsc(
+      UUID patientId, Collection<DocumentStatus> statuses, Pageable pageable);
+
+  void deleteByPatientId(UUID patientId);
+
   long countByPatientIdAndStatusInAndDoctorValidatedAtIsNull(
       UUID patientId, Collection<DocumentStatus> statuses);
 
@@ -102,6 +109,10 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
   @Query("""
       select d from Document d join d.patient p
       where p.doctor.id = :doctorId
+        and p.deletionRequestedAt is null
+        and exists (
+          select c.id from ConsentRecord c
+          where c.patient = p and c.revogadoEm is null)
         and (:patientId is null or p.id = :patientId)
         and (:category is null or cast(d.category as string) = :category)
         and (:status is null or cast(d.status as string) = :status)

@@ -14,6 +14,9 @@ public interface DocumentStorage {
   PresignedDownload createDownloadUrl(
       String storageKey, String versionId, String filename, String contentType);
 
+  /** Deletes every stored version/delete marker for one original. Idempotent. */
+  void deleteAllVersions(String storageKey);
+
   record PresignedUpload(String url, Instant expiresAt, Map<String, String> requiredHeaders) {
   }
 

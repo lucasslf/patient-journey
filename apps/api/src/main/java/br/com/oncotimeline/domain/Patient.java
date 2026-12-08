@@ -81,6 +81,17 @@ public class Patient {
   @Column(name = "servico_referencia")
   private String servicoReferencia;
 
+  /** LGPD deletion request: access is blocked immediately, purge is deferred. */
+  @Column(name = "deletion_requested_at")
+  private Instant deletionRequestedAt;
+
+  @Column(name = "purge_after")
+  private Instant purgeAfter;
+
+  /** Lease timestamp for the idempotent purge job; stale leases can retry. */
+  @Column(name = "purge_started_at")
+  private Instant purgeStartedAt;
+
   @CreationTimestamp
   @Column(name = "criado_em", nullable = false, updatable = false)
   private Instant criadoEm;

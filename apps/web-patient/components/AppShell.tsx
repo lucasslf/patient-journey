@@ -38,6 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <a href={patientRoutes.upload}>{t("adicionarDocumento")}</a>
           <a href={patientRoutes.timeline}>{t("linhaDoTempo")}</a>
           <a href={patientRoutes.journey}>{t("jornada")}</a>
+          <a href={patientRoutes.privacy}>{t("privacidade")}</a>
         </nav>
       ) : null}
       <main className="page">{children}</main>

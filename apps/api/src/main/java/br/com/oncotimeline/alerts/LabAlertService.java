@@ -13,6 +13,7 @@ import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
 import br.com.oncotimeline.domain.Patient;
 import br.com.oncotimeline.domain.PatientRepository;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +50,7 @@ public class LabAlertService {
   private final LabResultRepository labResultRepository;
   private final DoctorRepository doctorRepository;
   private final PatientRepository patientRepository;
+  private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
 
   public LabAlertService(
@@ -56,11 +58,13 @@ public class LabAlertService {
       LabResultRepository labResultRepository,
       DoctorRepository doctorRepository,
       PatientRepository patientRepository,
+      PatientAccessGuard patientAccessGuard,
       AuditService auditService) {
     this.labAlertRepository = labAlertRepository;
     this.labResultRepository = labResultRepository;
     this.doctorRepository = doctorRepository;
     this.patientRepository = patientRepository;
+    this.patientAccessGuard = patientAccessGuard;
     this.auditService = auditService;
   }
 
@@ -73,6 +77,9 @@ public class LabAlertService {
   public void reconcileDocument(Document document, AtorTipo actorType, UUID actorUserId) {
     if (document.getStatus() != DocumentStatus.EXTRACTED
         && document.getStatus() != DocumentStatus.CONFIRMED) {
+      return;
+    }
+    if (!patientAccessGuard.isActive(document.getPatient())) {
       return;
     }
     List<LabResult> labResults =
@@ -247,6 +254,7 @@ public class LabAlertService {
     if (!patient.getDoctor().getId().equals(doctor.getId())) {
       throw accessDenied();
     }
+    patientAccessGuard.requireDoctorAccess(patient);
     return patient;
   }
 
@@ -258,6 +266,7 @@ public class LabAlertService {
         || !alert.getPatient().getDoctor().getId().equals(doctor.getId())) {
       throw accessDenied();
     }
+    patientAccessGuard.requireDoctorAccess(alert.getPatient());
     return alert;
   }
 

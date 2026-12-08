@@ -17,4 +17,6 @@ public interface InviteTokenRepository extends JpaRepository<InviteToken, UUID> 
 
   long countByDoctorIdAndStatusAndExpiraEmAfter(UUID doctorId, InviteStatus status,
       Instant now);
+
+  void deleteByPatientId(UUID patientId);
 }

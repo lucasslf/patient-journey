@@ -13,10 +13,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.privacy.PatientAccessGuard;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.domain.Doctor;
 import br.com.oncotimeline.domain.DoctorRepository;
@@ -58,6 +60,8 @@ class DocumentServiceTest {
   @Mock
   private LabAlertService labAlertService;
   @Mock
+  private PatientAccessGuard patientAccessGuard;
+  @Mock
   private AuditService auditService;
   @Mock
   private PlatformTransactionManager transactionManager;
@@ -69,6 +73,9 @@ class DocumentServiceTest {
 
   @BeforeEach
   void setup() {
+    lenient().when(patientAccessGuard.status(any()))
+        .thenReturn(PatientAccessGuard.AccessStatus.ACTIVE);
+    lenient().when(patientAccessGuard.isActive(any())).thenReturn(true);
     service = new DocumentService(
         documentRepository,
         labResultRepository,
@@ -78,6 +85,7 @@ class DocumentServiceTest {
         extractionQueue,
         new LabResultNormalizer(),
         labAlertService,
+        patientAccessGuard,
         auditService,
         new DocumentProperties("documents-bucket", "queue-url", "sa-east-1", "", 10, 5,
             26_214_400),
