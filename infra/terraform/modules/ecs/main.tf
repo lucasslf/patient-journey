@@ -270,14 +270,14 @@ resource "aws_ecs_task_definition" "api" {
   family                   = "${var.project}-${var.environment}-api"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu = 256
   # 512 MiB crash-looped on 2026-12-08: Java heap OOM while Spring Data
   # parsed repository JPQL at startup (CPU alarm followed). 1024 MiB plus
   # MaxRAMPercentage below was applied directly to staging first (task
   # definition revision 10); this codifies that live mitigation.
-  memory             = 1024
-  execution_role_arn = aws_iam_role.execution.arn
-  task_role_arn      = aws_iam_role.api_task.arn
+  cpu                      = 256
+  memory                   = 1024
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.api_task.arn
 
   container_definitions = jsonencode([{
     name      = "api"
