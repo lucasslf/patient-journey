@@ -51,7 +51,7 @@ public class AuthController {
     cookies.requireAllowedOrigin(httpRequest);
     PapelUsuario app = cookies.sessionApp(httpRequest);
     authService.logout(cookies.refreshCookieValue(httpRequest, app));
-    ResponseEntity.BodyBuilder response = ResponseEntity.noContent();
+    var response = ResponseEntity.noContent();
     if (app != null) {
       response.header(HttpHeaders.SET_COOKIE, cookies.clearCookieHeader(app));
     }
