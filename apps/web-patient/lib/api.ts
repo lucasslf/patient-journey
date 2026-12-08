@@ -24,6 +24,29 @@ export type DocumentStatus =
   | "confirmed"
   | "failed"
   | "upload_expired";
+export type ManualEventType =
+  | "medical_consultation"
+  | "lab_exam"
+  | "imaging_exam"
+  | "biopsy"
+  | "surgery"
+  | "chemotherapy"
+  | "radiotherapy"
+  | "immunotherapy"
+  | "targeted_therapy"
+  | "hormone_therapy"
+  | "bone_marrow_transplant"
+  | "hospitalization"
+  | "hospital_discharge"
+  | "transfusion"
+  | "procedure";
+export type JourneyPhase =
+  | "investigation"
+  | "diagnosis"
+  | "staging"
+  | "local_treatment"
+  | "systemic_treatment"
+  | "follow_up";
 
 export interface SessionUser {
   id: string;
@@ -130,6 +153,53 @@ export interface PatientDocument extends DocumentSummary {
 
 export interface DocumentList {
   documents: DocumentSummary[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface ManualEventRequest {
+  eventType: ManualEventType;
+  eventDate: string;
+  title: string | null;
+}
+
+export interface ManualEvent {
+  id: string;
+  patientId: string;
+  eventType: ManualEventType;
+  eventDate: string;
+  title: string | null;
+  doctorComplement: string | null;
+  doctorComplementedAt: string | null;
+  doctorComplementedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManualEventList {
+  events: ManualEvent[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface TimelineItem {
+  id: string;
+  origin: "manual" | "upload";
+  date: string;
+  type: string;
+  title: string | null;
+  detail: string | null;
+  documentId: string | null;
+  documentCategory: DocumentCategory | null;
+  documentStatus: DocumentStatus | null;
+  journeyPhase: JourneyPhase | null;
+  createdAt: string;
+}
+
+export interface TimelineList {
+  items: TimelineItem[];
   total: number;
   page: number;
   size: number;
@@ -285,6 +355,22 @@ export function parseApiError(status: number, body: unknown): ApiError {
       ? "O serviço está indisponível no momento. Tente novamente."
       : "Não foi possível concluir a solicitação.",
   );
+}
+
+export function buildTimelineQuery(params: {
+  type?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  size?: number;
+}): string {
+  const search = new URLSearchParams();
+  if (params.type) search.set("type", params.type);
+  if (params.fromDate) search.set("fromDate", params.fromDate);
+  if (params.toDate) search.set("toDate", params.toDate);
+  search.set("page", String(params.page ?? 0));
+  search.set("size", String(params.size ?? 50));
+  return search.toString();
 }
 
 export class PatientApiClient {
@@ -530,6 +616,45 @@ export class PatientApiClient {
       `/documents/${encodeURIComponent(documentId)}/confirm-extraction`,
       { method: "POST", body: JSON.stringify(body) },
     );
+  }
+
+  createEvent(body: ManualEventRequest): Promise<ManualEvent> {
+    return this.request<ManualEvent>("/events", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listEvents(params: { page?: number; size?: number } = {}): Promise<ManualEventList> {
+    const search = new URLSearchParams();
+    search.set("page", String(params.page ?? 0));
+    search.set("size", String(params.size ?? 50));
+    return this.request<ManualEventList>(`/events?${search.toString()}`, { method: "GET" });
+  }
+
+  updateEvent(eventId: string, body: ManualEventRequest): Promise<ManualEvent> {
+    return this.request<ManualEvent>(`/events/${encodeURIComponent(eventId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteEvent(eventId: string): Promise<void> {
+    await this.request<null>(`/events/${encodeURIComponent(eventId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  listTimeline(params: {
+    type?: string;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    size?: number;
+  } = {}): Promise<TimelineList> {
+    return this.request<TimelineList>(`/timeline?${buildTimelineQuery(params)}`, {
+      method: "GET",
+    });
   }
 
   private async request<T>(

@@ -4,10 +4,10 @@ info:
   description: |
     API REST do Patient Journey (OncoTimeline) — MVP 1.
 
-    **Escopo desta especificação: Fase 0 (Épico 1) + Fase 1, fatia 1
-    (fundação de documentos do Épico 2).** Autenticação, convites,
-    cadastro, consentimento LGPD e APIs de documentos. Worker de extração entregue na fatia 2 e PWA do paciente na fatia 3;
-    timeline, alertas e relatório chegam nas fases seguintes.
+    **Escopo desta especificação: Fase 0 (Épico 1), Fase 1 (documentos,
+    worker de extração e PWA do paciente) e Fase 2, fatia 1 (eventos
+    manuais + linha do tempo compartilhada do Épico 3).** Alertas, UI do
+    médico e relatório chegam nas fases seguintes.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
     - RBAC no servidor, por endpoint. Paciente só acessa o próprio
@@ -50,6 +50,8 @@ tags:
     description: Perfil do usuário autenticado.
   - name: Documentos
     description: Upload, biblioteca, confirmação leve e validação médica (US-04 a US-09).
+  - name: LinhaDoTempo
+    description: Eventos manuais e linha do tempo compartilhada (US-10 a US-15).
 paths:
   /auth/login:
     post:
@@ -913,6 +915,285 @@ paths:
                 $ref: '#/components/schemas/Erro'
         '422':
           $ref: '#/components/responses/DadosInvalidos'
+  /events:
+    post:
+      tags: [LinhaDoTempo]
+      summary: Paciente registra evento manual
+      description: Tipo + data, título curto opcional. Data futura é permitida. Audita `manual_event.created` sem texto livre nos metadados.
+      operationId: createPatientEvent
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualEventRequest'
+      responses:
+        '201':
+          description: Evento criado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEvent'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+    get:
+      tags: [LinhaDoTempo]
+      summary: Lista eventos manuais do próprio paciente
+      operationId: listPatientEvents
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Eventos em ordem cronológica.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEventList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /events/{eventId}:
+    get:
+      tags: [LinhaDoTempo]
+      summary: Detalha evento manual do próprio paciente
+      operationId: getPatientEvent
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Evento do paciente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEvent'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+    patch:
+      tags: [LinhaDoTempo]
+      summary: Paciente corrige evento manual
+      description: Mudar tipo ou data remove o detalhe complementar do médico para não descrever outro evento.
+      operationId: updatePatientEvent
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualEventRequest'
+      responses:
+        '200':
+          description: Evento atualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEvent'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+    delete:
+      tags: [LinhaDoTempo]
+      summary: Paciente exclui evento manual
+      operationId: deletePatientEvent
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '204':
+          description: Evento excluído.
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /timeline:
+    get:
+      tags: [LinhaDoTempo]
+      summary: Linha do tempo compartilhada do próprio paciente
+      description: |
+        Documentos datados já enviados + eventos manuais, em ordem
+        cronológica determinística. Upload pendente/expirado e documento sem
+        data ficam fora. O item não contém interpretação, conclusão, alerta,
+        comentário médico nem relatório.
+      operationId: getPatientTimeline
+      security:
+        - bearerAuth: []
+      x-papeis: [paciente]
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string }
+          description: Tipo de evento manual, categoria de documento ou `document` para documento sem categoria.
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+          description: Início inclusivo do período.
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+          description: Fim inclusivo do período.
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Itens da linha do tempo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelineList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}/events:
+    get:
+      tags: [LinhaDoTempo]
+      summary: Lista eventos manuais de paciente vinculado
+      operationId: listDoctorPatientEvents
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Eventos do paciente vinculado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEventList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}/timeline:
+    get:
+      tags: [LinhaDoTempo]
+      summary: Linha do tempo compartilhada de paciente vinculado
+      description: Mesmo formato e mesma ordem do endpoint do paciente.
+      operationId: getDoctorPatientTimeline
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - name: type
+          in: query
+          schema: { type: string }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Itens da linha do tempo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelineList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/events/{eventId}/complement:
+    patch:
+      tags: [LinhaDoTempo]
+      summary: Médico vinculado complementa evento manual
+      description: |
+        Detalhe factual curto visível ao paciente na linha do tempo
+        compartilhada. Não é interpretação, orientação clínica, alerta nem
+        texto de relatório. `detail: null` remove o complemento.
+      operationId: complementDoctorEvent
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorComplementRequest'
+      responses:
+        '200':
+          description: Evento complementado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEvent'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
 components:
   securitySchemes:
     bearerAuth:
@@ -940,6 +1221,14 @@ components:
         type: string
         format: uuid
       description: ID do documento.
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID do evento manual.
     PatientId:
       name: patientId
       in: path
@@ -1429,6 +1718,104 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DocumentSummary'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+
+    ManualEventType:
+      type: string
+      enum: [medical_consultation, lab_exam, imaging_exam, biopsy, surgery, chemotherapy, radiotherapy, immunotherapy, targeted_therapy, hormone_therapy, bone_marrow_transplant, hospitalization, hospital_discharge, transfusion, procedure]
+    JourneyPhase:
+      type: string
+      enum: [investigation, diagnosis, staging, local_treatment, systemic_treatment, follow_up]
+      description: Bloco organizacional do mapa da jornada, derivado só do tipo/categoria registrado; não é conclusão clínica.
+    ManualEventRequest:
+      type: object
+      required: [eventType, eventDate]
+      properties:
+        eventType:
+          $ref: '#/components/schemas/ManualEventType'
+        eventDate:
+          type: string
+          format: date
+          description: Data passada ou futura entre 1900-01-01 e 2100-12-31.
+        title:
+          type: string
+          maxLength: 120
+          nullable: true
+    DoctorComplementRequest:
+      type: object
+      properties:
+        detail:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Detalhe factual visível ao paciente; null remove o complemento.
+    ManualEvent:
+      type: object
+      required: [id, patientId, eventType, eventDate, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        eventType:
+          $ref: '#/components/schemas/ManualEventType'
+        eventDate: { type: string, format: date }
+        title: { type: string, nullable: true }
+        doctorComplement: { type: string, nullable: true }
+        doctorComplementedAt: { type: string, format: date-time, nullable: true }
+        doctorComplementedBy: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ManualEventList:
+      type: object
+      required: [events, total, page, size]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManualEvent'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+    TimelineItem:
+      type: object
+      description: Item idêntico para paciente e médico vinculado; sem campos só do médico.
+      required: [id, origin, date, type, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        origin: { type: string, enum: [manual, upload] }
+        date: { type: string, format: date }
+        type:
+          type: string
+          description: Tipo do evento manual, categoria do documento ou `document` sem categoria.
+        title: { type: string, nullable: true }
+        detail:
+          type: string
+          nullable: true
+          description: Complemento factual do médico em evento manual, visível ao paciente.
+        documentId: { type: string, format: uuid, nullable: true }
+        documentCategory:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentStatus:
+          allOf:
+            - $ref: '#/components/schemas/DocumentStatus'
+          nullable: true
+        journeyPhase:
+          allOf:
+            - $ref: '#/components/schemas/JourneyPhase'
+          nullable: true
+          description: Null quando o tipo/categoria não mapeia honestamente para uma fase.
+        createdAt: { type: string, format: date-time }
+    TimelineList:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
         total: { type: integer, format: int64 }
         page: { type: integer }
         size: { type: integer }

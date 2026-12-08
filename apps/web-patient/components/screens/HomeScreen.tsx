@@ -11,6 +11,8 @@ interface Counts {
   total: number;
   ready: number;
   processing: number;
+  events: number;
+  timeline: number;
 }
 
 export function HomeScreen() {
@@ -28,13 +30,17 @@ export function HomeScreen() {
       api.listDocuments({ status: "received", page: 0, size: 1 }),
       api.listDocuments({ status: "queued", page: 0, size: 1 }),
       api.listDocuments({ status: "processing", page: 0, size: 1 }),
+      api.listEvents({ page: 0, size: 1 }),
+      api.listTimeline({ page: 0, size: 1 }),
     ])
-      .then(([all, ready, received, queued, processing]) => {
+      .then(([all, ready, received, queued, processing, events, timeline]) => {
         if (cancelled) return;
         setCounts({
           total: all.total,
           ready: ready.total,
           processing: received.total + queued.total + processing.total,
+          events: events.total,
+          timeline: timeline.total,
         });
       })
       .catch((caught: unknown) => {
@@ -53,6 +59,15 @@ export function HomeScreen() {
         <div className="actions">
           <a className="button button-primary" href={patientRoutes.upload}>
             {t("adicionarDocumento")}
+          </a>
+          <a className="button" href={patientRoutes.event}>
+            {t("adicionarEvento")}
+          </a>
+          <a className="button" href={patientRoutes.timeline}>
+            {t("verLinhaDoTempo")}
+          </a>
+          <a className="button" href={patientRoutes.journey}>
+            {t("verJornada")}
           </a>
           <a className="button" href={patientRoutes.library}>
             {t("verBiblioteca")}
@@ -75,9 +90,16 @@ export function HomeScreen() {
             <strong>{counts.processing}</strong>
             <span>{t("emLeitura")}</span>
           </a>
+          <a className="stat card" href={patientRoutes.timeline}>
+            <strong>{counts.events}</strong>
+            <span>{t("eventos")}</span>
+          </a>
+          <a className="stat card" href={patientRoutes.timeline}>
+            <strong>{counts.timeline}</strong>
+            <span>{t("registrosLinhaDoTempo")}</span>
+          </a>
         </section>
       ) : null}
-      <p className="notice">{t("proximaFase")}</p>
     </ProtectedPatient>
   );
 }
