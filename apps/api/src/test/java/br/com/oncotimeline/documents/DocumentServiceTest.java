@@ -285,7 +285,7 @@ class DocumentServiceTest {
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<LabResult>> captor = ArgumentCaptor.forClass(List.class);
-    verify(labResultRepository).saveAll(captor.capture());
+    verify(labResultRepository).saveAllAndFlush(captor.capture());
     List<LabResult> saved = captor.getValue();
     assertEquals("neutrophils", saved.get(0).getParameterCode());
     assertEquals(new BigDecimal("850"), saved.get(0).getValueNumeric());
