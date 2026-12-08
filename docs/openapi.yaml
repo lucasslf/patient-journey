@@ -5,9 +5,12 @@ info:
     API REST do Patient Journey (OncoTimeline) — MVP 1.
 
     **Escopo desta especificação: Fase 0 (Épico 1), Fase 1 (documentos,
-    worker de extração e PWA do paciente) e Fase 2, fatia 1 (eventos
-    manuais + linha do tempo compartilhada do Épico 3).** Alertas, UI do
-    médico e relatório chegam nas fases seguintes.
+    worker de extração e PWA do paciente), Fase 2, fatia 1 (eventos
+    manuais + linha do tempo compartilhada do Épico 3) e Fase 3, fatia 1
+    (web do médico: painel, pacientes, perfil clínico, busca e revisão de
+    documentos).** Alertas chegam na Fase 4 e relatório na Fase 5; nenhum
+    dado falso dessas fases é exposto. Busca por medicamento está adiada
+    porque o MVP não coleta nome de medicamento.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
     - RBAC no servidor, por endpoint. Paciente só acessa o próprio
@@ -52,6 +55,8 @@ tags:
     description: Upload, biblioteca, confirmação leve e validação médica (US-04 a US-09).
   - name: LinhaDoTempo
     description: Eventos manuais e linha do tempo compartilhada (US-10 a US-15).
+  - name: Medico
+    description: Painel, pacientes vinculados, perfil clínico e busca do médico (US-13 a US-18).
 paths:
   /auth/login:
     post:
@@ -202,13 +207,9 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [convites]
-                properties:
-                  convites:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Convite'
+                type: array
+                items:
+                  $ref: '#/components/schemas/Convite'
         '401':
           $ref: '#/components/responses/NaoAutenticado'
         '403':
@@ -774,6 +775,163 @@ paths:
                 $ref: '#/components/schemas/Erro'
         '422':
           $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients:
+    get:
+      tags: [Medico]
+      summary: Lista/busca pacientes vinculados e vagas do médico
+      description: |
+        Somente pacientes vinculados ao médico autenticado. A busca cobre
+        nome, cidade, diagnóstico informado/validado e tratamento atual.
+        `awaitingOptionalCheckCount` conta documentos extraídos ou
+        confirmados pelo paciente ainda sem validação médica; sob validação
+        leve é conferência opcional, não fila obrigatória. Audita contagens,
+        nunca o texto buscado.
+      operationId: listDoctorPatients
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - name: query
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Pacientes vinculados, contagens reais e uso das 5 vagas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorPatientList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}:
+    get:
+      tags: [Medico]
+      summary: Perfil clínico de paciente vinculado
+      description: Inclui diagnóstico informado/validado e tratamento atual. Audita leitura clínica sem texto clínico nos metadados.
+      operationId: getDoctorPatientProfile
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+      responses:
+        '200':
+          description: Perfil clínico do paciente vinculado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClinicalProfile'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /doctor/patients/{patientId}/clinical-profile:
+    patch:
+      tags: [Medico]
+      summary: Atualiza diagnóstico validado e tratamento atual
+      description: |
+        Substituição completa dos dois campos editáveis pelo médico; null ou
+        branco limpa o campo. Tratamento atual nunca é derivado dos eventos.
+        Audita apenas nomes de campos alterados.
+      operationId: updateDoctorClinicalProfile
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClinicalProfileRequest'
+      responses:
+        '200':
+          description: Perfil clínico atualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClinicalProfile'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/search:
+    get:
+      tags: [Medico]
+      summary: Busca documentos e eventos entre pacientes vinculados
+      description: |
+        Escopo sempre restrito aos pacientes vinculados ao médico; `patientId`
+        opcional restringe a um deles. Texto cobre título/nome do documento,
+        nome do paciente, diagnóstico informado/validado, tratamento atual,
+        título/complemento de evento e tipos de tratamento registrados.
+        Categoria/status são filtros só de documentos: quando informados,
+        eventos retornam vazios. **Medicamento não é buscável** porque o MVP
+        não coleta nome de medicamento. Audita só contagens retornadas.
+      operationId: searchDoctorRecords
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - name: patientId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: query
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentCategory'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentStatus'
+        - name: eventType
+          in: query
+          schema:
+            $ref: '#/components/schemas/ManualEventType'
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Documentos e eventos encontrados, paginados separadamente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorSearchResult'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
   /doctor/patients/{patientId}/documents:
     get:
       tags: [Documentos]
@@ -813,7 +971,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DocumentList'
+                $ref: '#/components/schemas/DoctorDocumentList'
         '401':
           $ref: '#/components/responses/NaoAutenticado'
         '403':
@@ -909,6 +1067,48 @@ paths:
           $ref: '#/components/responses/NaoEncontrado'
         '409':
           description: Extração ainda não pronta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+  /doctor/documents/{documentId}/review-flags:
+    patch:
+      tags: [Documentos]
+      summary: Atualiza marcas de relevante/relatório do documento
+      description: |
+        Marcas duráveis do RF-24, somente do médico e nunca serializadas ao
+        paciente ou à linha do tempo compartilhada. A geração do relatório
+        continua Fase 5. Audita `document.review_flags_updated` com nomes de
+        campos alterados.
+      operationId: updateDoctorDocumentReviewFlags
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorReviewFlagsRequest'
+      responses:
+        '200':
+          description: Documento com marcas atualizadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorDocument'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Documento ainda não enviado.
           content:
             application/json:
               schema:
@@ -1582,6 +1782,20 @@ components:
           nullable: true
           items:
             $ref: '#/components/schemas/LabResultInput'
+        relevant:
+          type: boolean
+          nullable: true
+          description: Marca só do médico; null preserva o valor atual.
+        includeInReport:
+          type: boolean
+          nullable: true
+          description: Seleção para relatório futuro; null preserva o valor atual.
+    DoctorReviewFlagsRequest:
+      type: object
+      required: [relevant, includeInReport]
+      properties:
+        relevant: { type: boolean }
+        includeInReport: { type: boolean }
     LabResult:
       type: object
       required: [id, parameterCode, parameterName, comparator]
@@ -1649,10 +1863,11 @@ components:
         updatedAt: { type: string, format: date-time }
     DoctorDocument:
       type: object
-      required: [id, patientId, title, status, originalFilename, contentType, sizeBytes, objectiveData, doctorOnlyData, labResults, createdAt, updatedAt]
+      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, objectiveData, doctorOnlyData, labResults, relevant, includeInReport, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         patientId: { type: string, format: uuid }
+        patientName: { type: string }
         title: { type: string }
         category:
           allOf:
@@ -1681,6 +1896,8 @@ components:
         patientConfirmedAt: { type: string, format: date-time, nullable: true }
         doctorValidatedAt: { type: string, format: date-time, nullable: true }
         doctorValidatedBy: { type: string, format: uuid, nullable: true }
+        relevant: { type: boolean }
+        includeInReport: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     UploadCreated:
@@ -1722,6 +1939,157 @@ components:
         page: { type: integer }
         size: { type: integer }
 
+    PatientSex:
+      type: string
+      enum: [feminino, masculino, outro, prefiro_nao_informar]
+    SlotUsage:
+      type: object
+      required: [limit, linkedPatients, pendingInvites, occupied, available]
+      properties:
+        limit: { type: integer, example: 5 }
+        linkedPatients: { type: integer, format: int64 }
+        pendingInvites: { type: integer, format: int64 }
+        occupied: { type: integer, format: int64 }
+        available: { type: integer, format: int64 }
+    DoctorPatientSummary:
+      type: object
+      required: [id, name, ageYears, sex, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        ageYears: { type: integer, minimum: 0 }
+        sex:
+          $ref: '#/components/schemas/PatientSex'
+        city: { type: string }
+        informedDiagnosis: { type: string, nullable: true }
+        validatedDiagnosis: { type: string, nullable: true }
+        currentTreatment: { type: string, nullable: true }
+        documentCount: { type: integer, format: int64 }
+        eventCount: { type: integer, format: int64 }
+        awaitingOptionalCheckCount:
+          type: integer
+          format: int64
+          description: Conferência opcional sob validação leve; não é fila obrigatória.
+        eventsWithoutComplementCount: { type: integer, format: int64 }
+        lastDocumentAt: { type: string, format: date-time, nullable: true }
+        lastActivityAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    DoctorPatientList:
+      type: object
+      required: [patients, total, page, size, slots]
+      properties:
+        patients:
+          type: array
+          items:
+            $ref: '#/components/schemas/DoctorPatientSummary'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+        slots:
+          $ref: '#/components/schemas/SlotUsage'
+    ClinicalProfile:
+      type: object
+      required: [id, name, dateOfBirth, ageYears, sex, phone, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, relevantDocumentCount, reportDocumentCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        dateOfBirth: { type: string, format: date }
+        ageYears: { type: integer, minimum: 0 }
+        sex:
+          $ref: '#/components/schemas/PatientSex'
+        phone: { type: string }
+        email: { type: string, format: email, nullable: true }
+        city: { type: string }
+        informedDiagnosis: { type: string, nullable: true }
+        validatedDiagnosis: { type: string, nullable: true }
+        currentTreatment: { type: string, nullable: true }
+        attendingDoctor: { type: string, nullable: true }
+        referenceService: { type: string, nullable: true }
+        documentCount: { type: integer, format: int64 }
+        eventCount: { type: integer, format: int64 }
+        awaitingOptionalCheckCount: { type: integer, format: int64 }
+        eventsWithoutComplementCount: { type: integer, format: int64 }
+        relevantDocumentCount: { type: integer, format: int64 }
+        reportDocumentCount: { type: integer, format: int64 }
+        lastDocumentAt: { type: string, format: date-time, nullable: true }
+        lastActivityAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UpdateClinicalProfileRequest:
+      type: object
+      properties:
+        validatedDiagnosis: { type: string, maxLength: 1000, nullable: true }
+        currentTreatment: { type: string, maxLength: 1000, nullable: true }
+    DoctorDocumentSummary:
+      type: object
+      description: Resumo só do médico; marcas nunca aparecem no DTO do paciente.
+      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, relevant, includeInReport, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        patientName: { type: string }
+        title: { type: string }
+        category:
+          allOf:
+            - $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        documentDate: { type: string, format: date, nullable: true }
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        patientConfirmedAt: { type: string, format: date-time, nullable: true }
+        doctorValidatedAt: { type: string, format: date-time, nullable: true }
+        relevant: { type: boolean }
+        includeInReport: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DoctorDocumentList:
+      type: object
+      required: [documents, total, page, size]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DoctorDocumentSummary'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+    SearchEventItem:
+      type: object
+      required: [id, patientId, patientName, eventType, eventDate, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        patientName: { type: string }
+        eventType:
+          $ref: '#/components/schemas/ManualEventType'
+        eventDate: { type: string, format: date }
+        title: { type: string, nullable: true }
+        doctorComplement: { type: string, nullable: true }
+        doctorComplementedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SearchEventList:
+      type: object
+      required: [events, total, page, size]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchEventItem'
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+    DoctorSearchResult:
+      type: object
+      required: [documents, events]
+      properties:
+        documents:
+          $ref: '#/components/schemas/DoctorDocumentList'
+        events:
+          $ref: '#/components/schemas/SearchEventList'
     ManualEventType:
       type: string
       enum: [medical_consultation, lab_exam, imaging_exam, biopsy, surgery, chemotherapy, radiotherapy, immunotherapy, targeted_therapy, hormone_therapy, bone_marrow_transplant, hospitalization, hospital_discharge, transfusion, procedure]

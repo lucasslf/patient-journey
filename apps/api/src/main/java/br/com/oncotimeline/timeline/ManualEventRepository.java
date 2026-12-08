@@ -1,7 +1,9 @@
 package br.com.oncotimeline.timeline;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -41,4 +43,49 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
       @Param("eventType") String eventType,
       @Param("fromDate") LocalDate fromDate,
       @Param("toDate") LocalDate toDate);
+
+  long countByPatientId(UUID patientId);
+
+  long countByPatientIdAndDoctorComplementIsNull(UUID patientId);
+
+  Optional<ManualEvent> findFirstByPatientIdOrderByUpdatedAtDescIdDesc(UUID patientId);
+
+  /**
+   * Doctor event search, always scoped to linked patients. Free text matches
+   * event title/complement, patient name, diagnosis, or current treatment;
+   * treatment terms are translated by the service into recorded event types.
+   */
+  @Query("""
+      select e from ManualEvent e join e.patient p
+      where p.doctor.id = :doctorId
+        and (:patientId is null or p.id = :patientId)
+        and (:eventType is null or cast(e.eventType as string) = :eventType)
+        and (cast(:fromDate as date) is null or e.eventDate >= :fromDate)
+        and (cast(:toDate as date) is null or e.eventDate <= :toDate)
+        and (cast(:query as string) is null
+             or lower(coalesce(e.title, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(e.doctorComplement, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.diagnosticoInformado, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.diagnosticoValidado, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.tratamentoAtual, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or (:hasTreatmentEventTypes = true
+                 and cast(e.eventType as string) in :treatmentEventTypes))
+      order by e.eventDate desc, e.createdAt desc, e.id asc
+      """)
+  Page<ManualEvent> searchForDoctor(
+      @Param("doctorId") UUID doctorId,
+      @Param("patientId") UUID patientId,
+      @Param("query") String query,
+      @Param("eventType") String eventType,
+      @Param("hasTreatmentEventTypes") boolean hasTreatmentEventTypes,
+      @Param("treatmentEventTypes") Collection<String> treatmentEventTypes,
+      @Param("fromDate") LocalDate fromDate,
+      @Param("toDate") LocalDate toDate,
+      Pageable pageable);
 }

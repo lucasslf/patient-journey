@@ -114,6 +114,13 @@ public class Document {
   @JoinColumn(name = "doctor_validated_by")
   private Doctor doctorValidatedBy;
 
+  /** Doctor-only review flags (RF-24); never serialize to the patient. */
+  @Column(name = "doctor_relevant", nullable = false)
+  private boolean doctorRelevant;
+
+  @Column(name = "include_in_report", nullable = false)
+  private boolean includeInReport;
+
   @Column(name = "enqueue_claim_token")
   private UUID enqueueClaimToken;
 

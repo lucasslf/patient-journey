@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ApiError,
+  buildDoctorSearchQuery,
+  buildTimelineQuery,
+  DoctorApiClient,
+  type DoctorDocument,
+  type SessionStorageLike,
+} from "../lib/api.ts";
+import {
+  buildValidationRequest,
+  doctorOnlyDraftFromData,
+  effectiveInviteStatus,
+  labDraftFromResult,
+  objectiveDraftFromData,
+} from "../lib/clinical.ts";
+
+class MemoryStorage implements SessionStorageLike {
+  private values = new Map<string, string>();
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("patient login is rejected and the issued refresh token is revoked", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const storage = new MemoryStorage();
+  const api = new DoctorApiClient({
+    storage,
+    fetchFn: async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/auth/login")) {
+        return jsonResponse({
+          accessToken: "patient-access",
+          refreshToken: "patient-refresh",
+          tokenType: "Bearer",
+          expiraEm: "2999-01-01T00:00:00Z",
+          usuario: { id: "patient-1", papel: "paciente", nome: "Paciente", patientId: "patient-1" },
+        });
+      }
+      if (String(url).endsWith("/auth/logout")) {
+        assert.equal(init?.headers && (init.headers as Record<string, string>).Authorization, "Bearer patient-access");
+        assert.equal(init?.body, JSON.stringify({ refreshToken: "patient-refresh" }));
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`unexpected ${url}`);
+    },
+  });
+
+  await assert.rejects(
+    api.login("p@example.com", "secret"),
+    (error: unknown) => error instanceof ApiError && /área do médico/.test(error.message),
+  );
+  assert.equal(api.currentUser, null);
+  assert.equal(storage.getItem("oncotimeline.doctor.session.v1"), null);
+  assert.equal(calls.length, 2);
+});
+
+test("doctor session stores refresh token only, never access token or invite link", async () => {
+  const storage = new MemoryStorage();
+  const api = new DoctorApiClient({
+    storage,
+    fetchFn: async () =>
+      jsonResponse({
+        accessToken: "doctor-access-secret",
+        refreshToken: "doctor-refresh",
+        tokenType: "Bearer",
+        expiraEm: "2999-01-01T00:00:00Z",
+        usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+      }),
+  });
+
+  await api.login("d@example.com", "secret");
+  const stored = storage.getItem("oncotimeline.doctor.session.v1") ?? "";
+  assert.match(stored, /doctor-refresh/);
+  assert.doesNotMatch(stored, /doctor-access-secret/);
+  assert.doesNotMatch(stored, /convite|invite/i);
+});
+
+test("stored non-doctor session is discarded", () => {
+  const storage = new MemoryStorage();
+  storage.setItem(
+    "oncotimeline.doctor.session.v1",
+    JSON.stringify({
+      refreshToken: "patient-refresh",
+      user: { id: "patient-1", papel: "paciente", nome: "Paciente", patientId: "patient-1" },
+    }),
+  );
+  const api = new DoctorApiClient({ storage, fetchFn: async () => jsonResponse({}) });
+  assert.equal(api.currentUser, null);
+  assert.equal(storage.getItem("oncotimeline.doctor.session.v1"), null);
+});
+
+test("parallel 401 responses share one refresh rotation", async () => {
+  let patientCalls = 0;
+  let refreshCalls = 0;
+  const storage = new MemoryStorage();
+  const api = new DoctorApiClient({
+    storage,
+    fetchFn: async (url) => {
+      const path = String(url);
+      if (path.endsWith("/auth/login")) {
+        return jsonResponse({
+          accessToken: "old-access",
+          refreshToken: "old-refresh",
+          tokenType: "Bearer",
+          expiraEm: "2999-01-01T00:00:00Z",
+          usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+        });
+      }
+      if (path.endsWith("/auth/refresh")) {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return jsonResponse({
+          accessToken: "new-access",
+          refreshToken: "new-refresh",
+          tokenType: "Bearer",
+          expiraEm: "2999-01-01T00:00:00Z",
+          usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+        });
+      }
+      if (path.includes("/doctor/patients")) {
+        patientCalls += 1;
+        if (patientCalls <= 2) {
+          return jsonResponse({ code: "nao_autenticado", message: "expired" }, 401);
+        }
+        return jsonResponse({
+          patients: [],
+          page: 0,
+          size: 50,
+          total: 0,
+          slots: { limit: 5, linkedPatients: 0, pendingInvites: 0, occupied: 0, available: 5 },
+        });
+      }
+      throw new Error(`unexpected ${path}`);
+    },
+  });
+
+  await api.login("d@example.com", "secret");
+  const [first, second] = await Promise.all([api.listPatients(), api.listPatients()]);
+  assert.equal(first.total, 0);
+  assert.equal(second.total, 0);
+  assert.equal(refreshCalls, 1);
+  assert.equal(patientCalls, 4);
+});
+
+test("search and timeline query builders omit blanks and encode values", () => {
+  assert.equal(
+    buildDoctorSearchQuery({
+      query: " carcinoma ductal ",
+      category: "laboratory",
+      eventType: "chemotherapy",
+      page: 0,
+      size: 50,
+    }),
+    "query=carcinoma+ductal&category=laboratory&eventType=chemotherapy&page=0&size=50",
+  );
+  assert.equal(
+    buildTimelineQuery({ type: "chemotherapy", fromDate: "2026-01-01", page: 1, size: 50 }),
+    "type=chemotherapy&fromDate=2026-01-01&page=1&size=50",
+  );
+});
+
+test("pending invite past expiry is shown expired", () => {
+  assert.equal(
+    effectiveInviteStatus(
+      { id: "invite-1", status: "pendente", pacienteNome: null, expiraEm: "2026-01-01T00:00:00Z", revogadoEm: null, usadoEm: null, criadoEm: "2025-12-01T00:00:00Z" },
+      Date.parse("2026-01-02T00:00:00Z"),
+    ),
+    "expirado",
+  );
+  assert.equal(
+    effectiveInviteStatus(
+      { id: "invite-1", status: "pendente", pacienteNome: null, expiraEm: "2026-01-03T00:00:00Z", revogadoEm: null, usadoEm: null, criadoEm: "2025-12-01T00:00:00Z" },
+      Date.parse("2026-01-02T00:00:00Z"),
+    ),
+    "pendente",
+  );
+});
+
+test("validation payload preserves unknown objective/doctor-only data and Brazilian lab originals", () => {
+  const document = {
+    id: "doc-1",
+    patientId: "patient-1",
+    patientName: "Paciente",
+    title: "Hemograma",
+    category: "laboratory",
+    documentDate: "2026-04-18",
+    status: "extracted",
+    originalFilename: "hemograma.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 123,
+    uploadedAt: "2026-04-18T12:00:00Z",
+    queuedAt: null,
+    extractedAt: "2026-04-18T12:01:00Z",
+    doctorValidatedBy: null,
+    patientConfirmedAt: null,
+    doctorValidatedAt: null,
+    relevant: false,
+    includeInReport: false,
+    objectiveData: {
+      examName: "Hemograma",
+      facilityName: "Lab",
+      collectionDate: "2026-04-18",
+      fields: [{ name: "Método", value: "Automatizado", source: "page-1" }],
+      futureObjective: { keep: true },
+    },
+    doctorOnlyData: {
+      interpretation: "Texto",
+      conclusion: "Conclusão",
+      futureDoctorOnly: ["keep"],
+    },
+    extractionError: null,
+    labResults: [
+      {
+        id: "lab-1",
+        parameterCode: "neutrophils",
+        parameterName: "Segmentados",
+        valueNumeric: 900,
+        comparator: "<",
+        valueText: null,
+        unit: "/µL",
+        originalValue: null,
+        originalUnit: null,
+        referenceLow: 1800,
+        referenceHigh: 7700,
+        referenceText: "1.800 a 7.700",
+        resultDate: "2026-04-18",
+      },
+    ],
+    createdAt: "2026-04-18T12:00:00Z",
+    updatedAt: "2026-04-18T12:00:00Z",
+  } satisfies DoctorDocument;
+
+  const objective = objectiveDraftFromData(document.objectiveData);
+  objective.fields[0].value = "Automatizado conferido";
+  const doctorOnly = doctorOnlyDraftFromData(document.doctorOnlyData);
+  const labs = document.labResults.map(labDraftFromResult);
+  assert.equal(labs[0].value, "<900");
+
+  const payload = buildValidationRequest(
+    document,
+    {
+      title: "Hemograma conferido",
+      category: "laboratory",
+      documentDate: "2026-04-18",
+      relevant: true,
+      includeInReport: true,
+    },
+    objective,
+    doctorOnly,
+    labs,
+  );
+
+  assert.deepEqual(payload.objectiveData?.futureObjective, { keep: true });
+  assert.deepEqual(
+    (payload.objectiveData?.fields as Array<Record<string, unknown>>)[0],
+    { name: "Método", value: "Automatizado conferido", source: "page-1" },
+  );
+  assert.deepEqual(payload.doctorOnlyData?.futureDoctorOnly, ["keep"]);
+  assert.equal(payload.labResults?.[0].value, "<900");
+  assert.equal(payload.labResults?.[0].unit, "/µL");
+  assert.equal(payload.relevant, true);
+  assert.equal(payload.includeInReport, true);
+});

@@ -2,7 +2,9 @@ package br.com.oncotimeline.documents;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -75,6 +77,75 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
       @Param("category") String category,
       @Param("fromDate") LocalDate fromDate,
       @Param("toDate") LocalDate toDate);
+
+  long countByPatientId(UUID patientId);
+
+  long countByPatientIdAndStatusInAndDoctorValidatedAtIsNull(
+      UUID patientId, Collection<DocumentStatus> statuses);
+
+  long countByPatientIdAndDoctorRelevantTrue(UUID patientId);
+
+  long countByPatientIdAndIncludeInReportTrue(UUID patientId);
+
+  Optional<Document> findFirstByPatientIdOrderByCreatedAtDescIdDesc(UUID patientId);
+
+  Optional<Document> findFirstByPatientIdOrderByUpdatedAtDescIdDesc(UUID patientId);
+
+  /**
+   * Doctor search (RF-15, without medication: the MVP collects no medication
+   * name). Scope is always the authenticated doctor's linked patients. Free
+   * text matches document title/filename, patient name, informed/validated
+   * diagnosis, current treatment, or a manual event title/complement for the
+   * same patient. Treatment/event-type filters match through recorded manual
+   * events for that patient; there is no document-to-event link in the MVP.
+   */
+  @Query("""
+      select d from Document d join d.patient p
+      where p.doctor.id = :doctorId
+        and (:patientId is null or p.id = :patientId)
+        and (:category is null or cast(d.category as string) = :category)
+        and (:status is null or cast(d.status as string) = :status)
+        and (cast(:fromDate as date) is null or d.documentDate >= :fromDate)
+        and (cast(:toDate as date) is null or d.documentDate <= :toDate)
+        and (:eventType is null or exists (
+              select e.id from ManualEvent e
+              where e.patient.id = p.id
+                and cast(e.eventType as string) = :eventType))
+        and (cast(:query as string) is null
+             or lower(d.title) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(d.originalFilename) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(p.nome) like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.diagnosticoInformado, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.diagnosticoValidado, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or lower(coalesce(p.tratamentoAtual, ''))
+                  like lower(concat('%', :query, '%')) escape '\\'
+             or exists (
+                  select e.id from ManualEvent e
+                  where e.patient.id = p.id
+                    and (lower(coalesce(e.title, ''))
+                           like lower(concat('%', :query, '%')) escape '\\'
+                         or lower(coalesce(e.doctorComplement, ''))
+                           like lower(concat('%', :query, '%')) escape '\\')))
+             or (:hasTreatmentEventTypes = true and exists (
+                  select e.id from ManualEvent e
+                  where e.patient.id = p.id
+                    and cast(e.eventType as string) in :treatmentEventTypes)))
+      order by d.documentDate desc nulls last, d.createdAt desc, d.id asc
+      """)
+  Page<Document> searchForDoctor(
+      @Param("doctorId") UUID doctorId,
+      @Param("patientId") UUID patientId,
+      @Param("query") String query,
+      @Param("category") String category,
+      @Param("status") String status,
+      @Param("eventType") String eventType,
+      @Param("hasTreatmentEventTypes") boolean hasTreatmentEventTypes,
+      @Param("treatmentEventTypes") Collection<String> treatmentEventTypes,
+      @Param("fromDate") LocalDate fromDate,
+      @Param("toDate") LocalDate toDate,
+      Pageable pageable);
 
   /**
    * Atomically claims the right to enqueue one received document. A stale

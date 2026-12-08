@@ -1,4 +1,4 @@
-# Decisões — log das Fases 0, 1 e 2
+# Decisões — log das Fases 0, 1, 2 e 3
 
 Decisões fechadas pelo usuário (não reabrir) estão no plano de
 implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
@@ -36,7 +36,7 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 | Push de alertas | Provisório (2026-12-07) | **Só selo no painel, sem push por enquanto.** Os médicos ainda não responderam; o usuário mandou seguir com o padrão mais fácil e corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
 | Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |
 | Runtime do worker / provedor de LLM | **Decidido (2026-12-07): Java 21 Lambda (handler puro) + Bedrock Converse, Claude Sonnet 5.5 no profile global, uma chamada estruturada** | Ver seção "Fase 1, fatia 2" abaixo. Ligado só em staging; produção desligado até aprovação. |
-| Busca por medicamento (US-17) | Fase 3 | Depende da resposta dos médicos + ponto de coleta do nome do medicamento. |
+| Busca por medicamento (US-17/RF-15) | **Adiada na Fase 3 (2026-12-07)** | O MVP não coleta nome de medicamento em nenhum campo. O usuário foi informado de que a Fase 3 deixaria essa busca de fora por enquanto e mandou começar nessa base. Não inventar coleta/busca; reabrir com ponto de coleta e decisão dos médicos. |
 | E-mail de alertas | A fornecer no primeiro deploy | `alert_email` no tfvars (ver `docs/deploy.md`). |
 | Conta AWS + credenciais de deploy | A fornecer | Role OIDC + secrets do GitHub (ver `docs/deploy.md`). |
 | Ícones PNG do PWA (192/512) | Antes do piloto | Gerar a partir de `apps/web-patient/public/icons/icon.svg`. |
@@ -132,8 +132,9 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   pré-piloto, não desta fatia.
 - **Nós que continuam abertos:** limpeza de uploads pendentes/expirados;
   apertar o CORS do bucket de documentos quando o domínio existir (hoje
-  `*`); ícones PNG e estratégia offline do service worker; UI do médico,
-  timeline, alertas (selo) e relatório nas fases seguintes.
+  `*`); ícones PNG e estratégia offline do service worker; alertas (selo) e
+  relatório nas fases seguintes. UI do médico e timeline foram entregues
+  depois, nas Fases 2–3.
 
 ## Fase 2, fatia 1 — eventos manuais e linha do tempo compartilhada (2026-12-07)
 
@@ -172,7 +173,59 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 - **PWA:** adicionar/editar/excluir evento, timeline horizontal com lista
   legível e filtros tipo/período, mapa por fases e contagens reais na home.
   Sem dados falsos, insights ou orientação ao paciente.
-- **Nós que continuam abertos:** UI do médico/perfil clínico (Fase 3), alertas
-  com selo (Fase 4, padrão provisório sem push), relatório (Fase 5), limpeza
-  de uploads pendentes, CORS do bucket com domínio real, ícones PNG/offline e
-  decisão pré-piloto de cookie HttpOnly/BFF.
+- **Nós que continuam abertos:** alertas com selo (Fase 4, padrão provisório
+  sem push), relatório (Fase 5), limpeza de uploads pendentes, CORS do
+  bucket com domínio real, ícones PNG/offline e decisão pré-piloto de
+  cookie HttpOnly/BFF. UI do médico/perfil clínico entrou na Fase 3 abaixo.
+
+## Fase 3, fatia 1 — web do médico de ponta a ponta (2026-12-07)
+
+- **Painel/perfil/busca reais:** login só para papel médico (conta de
+  paciente é recusada e o refresh recém-emitido é revogado), painel com
+  pacientes vinculados, busca, uso das 5 vagas e convites; perfil clínico
+  com dados demográficos, diagnóstico informado vs. validado, tratamento
+  atual editável, documentos, busca no paciente, linha do tempo
+  compartilhada e complemento factual de eventos; busca global de
+  documentos/eventos restrita aos pacientes vinculados; revisão de
+  documento lado a lado com original por URL pré-assinada curta,
+  dados objetivos/laboratoriais editáveis e seção somente médico.
+- **Conferência opcional, não fila:** sob validação leve,
+  `awaitingOptionalCheckCount` conta documentos `extracted`/`confirmed`
+  ainda sem `doctorValidatedAt`. A UI chama isso de conferência opcional.
+  Eventos sem complemento são contagem separada. Nenhum selo/contagem de
+  alerta é exibido antes da Fase 4 e nenhum relatório é gerado antes da
+  Fase 5.
+- **Marcas RF-24 implementadas agora:** migração V6 adiciona
+  `doctor_relevant` e `include_in_report` (ambos `false` por padrão), com
+  API/UI do médico e auditoria por nomes de campos alterados. São dados
+  só do médico: não entram no DTO do paciente nem no item compartilhado da
+  linha do tempo. A geração do relatório continua Fase 5.
+- **Busca honesta:** diagnóstico usa só diagnóstico informado/validado de
+  pacientes vinculados; tratamento usa texto de tratamento atual e tipos
+  de evento de tratamento registrados (com termos pt-BR/inglês mapeados
+  para o tipo). Categoria/status filtram só documentos e retornam eventos
+  vazios. **Medicamento continua fora:** o MVP não coleta nome de
+  medicamento; o usuário aceitou deixar US-17/RF-15 para depois ao mandar
+  começar a Fase 3 em 2026-12-07.
+- **Convites:** link de uso único aparece só na criação/reemissão, fica
+  apenas no estado da tela e pode ser ocultado/copiado; nunca é persistido
+  nem registrado. Revogar/reemitir pede confirmação. Convite pendente
+  vencido é exibido como expirado.
+- **Tokens na web SSR (trade-off explícito):** embora haja servidor Next,
+  ainda não há BFF/sessão própria para cookie HttpOnly sem redesenhar a
+  autenticação. Espelhando o PWA: access token só em memória; refresh
+  rotativo + resumo mínimo do médico em `sessionStorage`; refresh
+  single-flight com uma retentativa em 401; logout revoga. Risco residual
+  de XSS ler o refresh da sessão continua mitigado por renderizar texto
+  clínico como texto (nunca HTML) e pela decisão pré-piloto de BFF/cookie
+  HttpOnly.
+- **Auditoria/privacidade:** leituras clínicas e mutações auditam ação,
+  recurso e contagens/campos alterados — nunca diagnóstico, tratamento,
+  texto de busca, título/complemento ou interpretação nos metadados.
+  Busca e perfil são escopados por `patient.doctor.id`; marcas e
+  `doctorOnlyData` não vazam para paciente/timeline.
+- **Nós que continuam abertos:** alertas com selo (Fase 4, sem push no
+  padrão provisório), geração de relatório/PDF (Fase 5), busca por
+  medicamento após existir coleta, limpeza de uploads pendentes, CORS do
+  bucket com domínio real, ícones PNG/offline, domínio/HTTPS e decisão
+  pré-piloto de cookie HttpOnly/BFF.

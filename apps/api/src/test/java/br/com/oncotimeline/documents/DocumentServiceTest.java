@@ -246,6 +246,8 @@ class DocumentServiceTest {
     assertFalse(components.contains("doctorOnlyData"));
     assertFalse(components.contains("extractionError"));
     assertFalse(components.contains("doctorValidatedAt"));
+    assertFalse(components.contains("relevant"));
+    assertFalse(components.contains("includeInReport"));
     assertFalse(view.toString().contains("secret"));
   }
 
@@ -309,13 +311,47 @@ class DocumentServiceTest {
             null, null, null,
             Map.of("examName", "Hemograma"),
             Map.of("conclusion", "Doctor-only conclusion"),
-            null));
+            null, true, true));
 
     assertEquals("Doctor-only conclusion", validated.doctorOnlyData().get("conclusion"));
     assertEquals(doctor.getId(), validated.doctorValidatedBy());
     assertNotNull(validated.doctorValidatedAt());
+    assertTrue(validated.relevant());
+    assertTrue(validated.includeInReport());
     verify(auditService).registrar(any(), eq(doctor.getUser().getId()),
         eq("document.doctor_validated"), eq("document"), anyString(), eq(patient), any(), any());
+  }
+
+  @Test
+  void doctorReviewFlagsRequireLinkAndUploadedDocument() {
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    stubDocument();
+    document.setStatus(DocumentStatus.EXTRACTED);
+    document.setUploadedAt(Instant.now());
+    document.setQueuedAt(Instant.now());
+    document.setExtractedAt(Instant.now());
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of());
+
+    var updated = service.updateDoctorReviewFlags(
+        doctor.getUser().getId(), document.getId(),
+        new DocumentDtos.DoctorReviewFlagsRequest(true, false));
+
+    assertTrue(updated.relevant());
+    assertFalse(updated.includeInReport());
+    verify(auditService).registrar(any(), eq(doctor.getUser().getId()),
+        eq("document.review_flags_updated"), eq("document"), anyString(), eq(patient), any(),
+        any());
+
+    Doctor otherDoctor = doctor();
+    when(doctorRepository.findByUserId(otherDoctor.getUser().getId()))
+        .thenReturn(Optional.of(otherDoctor));
+    ApiException error = assertThrows(ApiException.class, () ->
+        service.updateDoctorReviewFlags(
+            otherDoctor.getUser().getId(), document.getId(),
+            new DocumentDtos.DoctorReviewFlagsRequest(false, true)));
+    assertEquals(403, error.getStatus().value());
   }
 
   @Test

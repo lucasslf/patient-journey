@@ -17,6 +17,7 @@ import br.com.oncotimeline.domain.User;
 import br.com.oncotimeline.domain.UserRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,6 +76,49 @@ class ManualEventRepositoryTest {
         patient.getId(), null, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30)));
     assertEquals(1, documentRepository.countTimelineDocuments(
         patient.getId(), null, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30)));
+  }
+
+  @Test
+  void doctorSearchIsLinkedOnlyAndMatchesDiagnosisTreatmentAndEventType() {
+    Patient patient = createPatient("dra.search@teste.br", "patient.search@teste.br");
+    patient.setDiagnosticoValidado("Carcinoma ductal invasivo");
+    patient.setTratamentoAtual("Quimioterapia adjuvante");
+    patientRepository.saveAndFlush(patient);
+    Patient otherPatient = createPatient("dra.search-other@teste.br",
+        "patient.search-other@teste.br");
+    otherPatient.setDiagnosticoValidado("Carcinoma ductal invasivo");
+    otherPatient.setTratamentoAtual("Quimioterapia adjuvante");
+    patientRepository.saveAndFlush(otherPatient);
+
+    Document document = document(patient, "Hemograma", DocumentStatus.CONFIRMED,
+        LocalDate.of(2026, 4, 18));
+    document.setDoctorRelevant(true);
+    document.setIncludeInReport(true);
+    documentRepository.saveAndFlush(document);
+    documentRepository.saveAndFlush(document(otherPatient, "Hemograma",
+        DocumentStatus.CONFIRMED, LocalDate.of(2026, 4, 18)));
+    ManualEvent chemotherapy = event(patient, ManualEventType.CHEMOTHERAPY,
+        LocalDate.of(2026, 5, 1));
+    chemotherapy.setTitle("Ciclo 1");
+    manualEventRepository.saveAndFlush(chemotherapy);
+    manualEventRepository.saveAndFlush(event(otherPatient, ManualEventType.CHEMOTHERAPY,
+        LocalDate.of(2026, 5, 1)));
+
+    UUID doctorId = patient.getDoctor().getId();
+    var documents = documentRepository.searchForDoctor(
+        doctorId, null, "carcinoma", null, null, ManualEventType.CHEMOTHERAPY.name(),
+        true, List.of(ManualEventType.CHEMOTHERAPY.name()), null, null,
+        PageRequest.of(0, 10));
+    var events = manualEventRepository.searchForDoctor(
+        doctorId, null, "quimioterapia", null, true,
+        List.of(ManualEventType.CHEMOTHERAPY.name()), null, null, PageRequest.of(0, 10));
+
+    assertEquals(1, documents.getTotalElements());
+    assertEquals(document.getId(), documents.getContent().get(0).getId());
+    assertEquals(true, documents.getContent().get(0).isDoctorRelevant());
+    assertEquals(true, documents.getContent().get(0).isIncludeInReport());
+    assertEquals(1, events.getTotalElements());
+    assertEquals(chemotherapy.getId(), events.getContent().get(0).getId());
   }
 
   @Test
