@@ -794,3 +794,73 @@ th {
     margin-top: 0.6rem;
   }
 }
+
+.badge-alert,
+.badge-alert-active {
+  border-color: #b42318;
+  background: #b42318;
+  color: #fff;
+}
+
+.badge-alert-acknowledged {
+  border-color: #e4bd62;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.badge-alert-resolved {
+  border-color: #8fc7a5;
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.stat-alert {
+  border-color: #e0a3a3;
+  background: var(--danger-bg);
+}
+
+.alert-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #d8e2e8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.alert-item-active {
+  border-color: #e0a3a3;
+  background: var(--danger-bg);
+}
+
+.alert-item-main {
+  min-width: 0;
+}
+
+.alert-item-title {
+  margin: 0 0 0.35rem;
+}
+
+.alert-item p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 680px) {
+  .alert-item {
+    display: block;
+  }
+
+  .alert-item .inline-actions {
+    margin-top: 0.75rem;
+  }
+}

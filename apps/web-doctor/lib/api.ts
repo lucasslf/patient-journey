@@ -109,6 +109,7 @@ export interface PatientSummary {
   eventCount: number;
   awaitingOptionalCheckCount: number;
   eventsWithoutComplementCount: number;
+  activeAlertCount: number;
   lastDocumentAt: string | null;
   lastActivityAt: string | null;
   createdAt: string;
@@ -140,6 +141,7 @@ export interface ClinicalProfile {
   eventCount: number;
   awaitingOptionalCheckCount: number;
   eventsWithoutComplementCount: number;
+  activeAlertCount: number;
   relevantDocumentCount: number;
   reportDocumentCount: number;
   lastDocumentAt: string | null;
@@ -163,6 +165,7 @@ export interface DoctorDocumentSummary {
   doctorValidatedAt: string | null;
   relevant: boolean;
   includeInReport: boolean;
+  activeAlertCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -172,6 +175,48 @@ export interface DoctorDocumentList {
   total: number;
   page: number;
   size: number;
+}
+
+export type LabAlertStatus = "active" | "acknowledged" | "resolved";
+export type LabAlertSourceState =
+  | "extracted"
+  | "patient_confirmed"
+  | "doctor_validated";
+export type LabAlertResolutionReason =
+  | "corrected_value"
+  | "result_removed"
+  | "extraction_failed"
+  | "doctor_resolved";
+
+export interface LabAlert {
+  id: string;
+  patientId: string;
+  patientName: string;
+  documentId: string;
+  documentTitle: string;
+  documentDate: string | null;
+  labResultId: string | null;
+  ruleCode: string;
+  parameterCode: string;
+  parameterName: string;
+  valueNumeric: number;
+  comparator: string;
+  unit: string;
+  thresholdNumeric: number;
+  status: LabAlertStatus;
+  sourceState: LabAlertSourceState;
+  createdAt: string;
+  updatedAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolutionReason: LabAlertResolutionReason | null;
+}
+
+export interface LabAlertList {
+  alerts: LabAlert[];
+  activeCount: number;
 }
 
 export interface LabResult {
@@ -199,6 +244,7 @@ export interface DoctorDocument extends DoctorDocumentSummary {
   queuedAt: string | null;
   extractedAt: string | null;
   doctorValidatedBy: string | null;
+  alerts: LabAlert[];
 }
 
 export interface LabResultInput {
@@ -599,6 +645,33 @@ export class DoctorApiClient {
     return this.request<ClinicalProfile>(
       `/doctor/patients/${encodeURIComponent(patientId)}`,
       { method: "GET" },
+    );
+  }
+
+  listPatientAlerts(
+    patientId: string,
+    status?: LabAlertStatus,
+  ): Promise<LabAlertList> {
+    const search = new URLSearchParams();
+    if (status) search.set("status", status);
+    const suffix = search.toString() ? `?${search.toString()}` : "";
+    return this.request<LabAlertList>(
+      `/doctor/patients/${encodeURIComponent(patientId)}/alerts${suffix}`,
+      { method: "GET" },
+    );
+  }
+
+  acknowledgeAlert(alertId: string): Promise<LabAlert> {
+    return this.request<LabAlert>(
+      `/doctor/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+      { method: "POST" },
+    );
+  }
+
+  resolveAlert(alertId: string): Promise<LabAlert> {
+    return this.request<LabAlert>(
+      `/doctor/alerts/${encodeURIComponent(alertId)}/resolve`,
+      { method: "POST" },
     );
   }
 

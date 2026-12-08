@@ -1,5 +1,7 @@
 package br.com.oncotimeline.documents;
 
+import br.com.oncotimeline.alerts.LabAlertDtos;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -174,10 +176,15 @@ public final class DocumentDtos {
       Instant doctorValidatedAt,
       boolean relevant,
       boolean includeInReport,
+      long activeAlertCount,
       Instant createdAt,
       Instant updatedAt) {
 
     public static DoctorDocumentSummary of(Document document) {
+      return of(document, 0);
+    }
+
+    public static DoctorDocumentSummary of(Document document, long activeAlertCount) {
       return new DoctorDocumentSummary(
           document.getId(),
           document.getPatient().getId(),
@@ -193,6 +200,7 @@ public final class DocumentDtos {
           document.getDoctorValidatedAt(),
           document.isDoctorRelevant(),
           document.isIncludeInReport(),
+          activeAlertCount,
           document.getCreatedAt(),
           document.getUpdatedAt());
     }
@@ -249,6 +257,7 @@ public final class DocumentDtos {
       UUID doctorValidatedBy,
       boolean relevant,
       boolean includeInReport,
+      List<LabAlertDtos.LabAlertView> alerts,
       Instant createdAt,
       Instant updatedAt) {
   }

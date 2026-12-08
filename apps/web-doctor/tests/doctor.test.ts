@@ -12,6 +12,9 @@ import {
   buildValidationRequest,
   doctorOnlyDraftFromData,
   effectiveInviteStatus,
+  formatLabAlertThreshold,
+  formatLabAlertValue,
+  labAlertBadgeLabel,
   labDraftFromResult,
   objectiveDraftFromData,
 } from "../lib/clinical.ts";
@@ -215,6 +218,34 @@ test("validation payload preserves unknown objective/doctor-only data and Brazil
     doctorValidatedAt: null,
     relevant: false,
     includeInReport: false,
+    activeAlertCount: 1,
+    alerts: [
+      {
+        id: "alert-1",
+        patientId: "patient-1",
+        patientName: "Paciente",
+        documentId: "doc-1",
+        documentTitle: "Hemograma",
+        documentDate: "2026-04-18",
+        labResultId: "lab-1",
+        ruleCode: "neutrophils_low",
+        parameterCode: "neutrophils",
+        parameterName: "Segmentados",
+        valueNumeric: 900,
+        comparator: "<",
+        unit: "/µL",
+        thresholdNumeric: 1000,
+        status: "active",
+        sourceState: "extracted",
+        createdAt: "2026-04-18T12:01:00Z",
+        updatedAt: "2026-04-18T12:01:00Z",
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        resolutionReason: null,
+      },
+    ],
     objectiveData: {
       examName: "Hemograma",
       facilityName: "Lab",
@@ -279,4 +310,41 @@ test("validation payload preserves unknown objective/doctor-only data and Brazil
   assert.equal(payload.labResults?.[0].unit, "/µL");
   assert.equal(payload.relevant, true);
   assert.equal(payload.includeInReport, true);
+});
+
+
+test("lab alert badge and values are labeled in text, not color only", () => {
+  assert.equal(labAlertBadgeLabel(1), "1 alerta laboratorial crítico ativo");
+  assert.equal(labAlertBadgeLabel(3), "3 alertas laboratoriais críticos ativos");
+  const alert = {
+    id: "alert-1",
+    patientId: "patient-1",
+    patientName: "Paciente",
+    documentId: "doc-1",
+    documentTitle: "Hemograma",
+    documentDate: "2026-04-18",
+    labResultId: "lab-1",
+    ruleCode: "hemoglobin_low",
+    parameterCode: "hemoglobin",
+    parameterName: "Hemoglobina",
+    valueNumeric: 6.8,
+    comparator: "=",
+    unit: "g/dL",
+    thresholdNumeric: 7,
+    status: "active" as const,
+    sourceState: "extracted" as const,
+    createdAt: "2026-04-18T12:01:00Z",
+    updatedAt: "2026-04-18T12:01:00Z",
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+    resolvedAt: null,
+    resolvedBy: null,
+    resolutionReason: null,
+  };
+  assert.equal(formatLabAlertValue(alert), "6,8 g/dL");
+  assert.equal(formatLabAlertThreshold(alert), "< 7 g/dL");
+  assert.equal(
+    formatLabAlertValue({ ...alert, comparator: "<", valueNumeric: 7 }),
+    "< 7 g/dL",
+  );
 });

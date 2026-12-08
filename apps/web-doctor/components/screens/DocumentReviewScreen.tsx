@@ -6,6 +6,7 @@ import {
   doctorApi,
   type DocumentCategory,
   type DoctorDocument,
+  type LabAlert,
 } from "../../lib/api";
 import {
   buildValidationRequest,
@@ -26,6 +27,7 @@ import {
 } from "../../lib/clinical";
 import { doctorRoutes } from "../../lib/routes";
 import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
+import { LabAlertBadge, LabAlerts } from "../LabAlerts";
 
 export function DocumentReviewScreen({ documentId }: { documentId: string }) {
   const [document, setDocument] = useState<DoctorDocument | null>(null);
@@ -44,6 +46,7 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingFlags, setSavingFlags] = useState(false);
+  const [savingAlertId, setSavingAlertId] = useState<string | null>(null);
 
   const applyDocument = useCallback((loaded: DoctorDocument) => {
     setDocument(loaded);
@@ -171,6 +174,26 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
     }
   }
 
+  async function handleAlertAction(alert: LabAlert, action: "acknowledge" | "resolve") {
+    setSavingAlertId(alert.id);
+    setError(null);
+    setNotice(null);
+    try {
+      if (action === "acknowledge") {
+        await doctorApi().acknowledgeAlert(alert.id);
+        setNotice("Alerta reconhecido.");
+      } else {
+        await doctorApi().resolveAlert(alert.id);
+        setNotice("Alerta resolvido.");
+      }
+      await load();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setSavingAlertId(null);
+    }
+  }
+
   async function refreshPreview() {
     if (!document) return;
     setError(null);
@@ -220,6 +243,7 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
               </p>
             </div>
             <div className="badge-stack">
+              <LabAlertBadge activeAlertCount={document.activeAlertCount} />
               {document.relevant ? <span className="badge">Relevante</span> : null}
               {document.includeInReport ? <span className="badge">Para relatório</span> : null}
               {document.doctorValidatedAt ? (
@@ -235,6 +259,21 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
               <p>Não foi possível extrair dados deste documento.</p>
               {document.extractionError ? <p>{document.extractionError}</p> : null}
             </div>
+          ) : null}
+          {document.alerts.length > 0 ? (
+            <section className="card" aria-labelledby="document-alerts-title">
+              <h2 id="document-alerts-title">Alertas laboratoriais críticos</h2>
+              <p className="muted">
+                Visíveis só para você; nunca são enviados ao paciente.
+              </p>
+              <LabAlerts
+                alerts={document.alerts}
+                showDocumentLink={false}
+                busyAlertId={savingAlertId}
+                onAcknowledge={(alert) => void handleAlertAction(alert, "acknowledge")}
+                onResolve={(alert) => void handleAlertAction(alert, "resolve")}
+              />
+            </section>
           ) : null}
           {isProcessingStatus(document.status) ? (
             <p className="notice" role="status">

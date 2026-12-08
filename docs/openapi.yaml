@@ -6,10 +6,11 @@ info:
 
     **Escopo desta especificação: Fase 0 (Épico 1), Fase 1 (documentos,
     worker de extração e PWA do paciente), Fase 2, fatia 1 (eventos
-    manuais + linha do tempo compartilhada do Épico 3) e Fase 3, fatia 1
+    manuais + linha do tempo compartilhada do Épico 3), Fase 3, fatia 1
     (web do médico: painel, pacientes, perfil clínico, busca e revisão de
-    documentos).** Alertas chegam na Fase 4 e relatório na Fase 5; nenhum
-    dado falso dessas fases é exposto. Busca por medicamento está adiada
+    documentos) e Fase 4, fatia 1 (alertas laboratoriais críticos com selo
+    vermelho só no painel do médico, sem push).** Relatório chega na Fase 5;
+    nenhum dado falso dessa fase é exposto. Busca por medicamento está adiada
     porque o MVP não coleta nome de medicamento.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
@@ -872,6 +873,103 @@ paths:
           $ref: '#/components/responses/NaoEncontrado'
         '422':
           $ref: '#/components/responses/DadosInvalidos'
+  /doctor/patients/{patientId}/alerts:
+    get:
+      tags: [Medico]
+      summary: Lista alertas laboratoriais críticos de paciente vinculado
+      description: |
+        Somente o médico vinculado. Regras fixas do MVP: neutrófilos
+        (segmentados) < 1000/µL, hemoglobina < 7,0 g/dL e plaquetas
+        < 20000/µL, avaliadas na conclusão da extração e reconciliadas na
+        confirmação/correção do paciente e na validação/correção do médico.
+        Comparadores só alertam quando estabelecem definitivamente valor
+        abaixo do limiar; percentuais e unidades não canônicas nunca alertam.
+        `sourceState=extracted` indica alerta sobre extração de IA ainda não
+        confirmada pelo paciente. Alertas nunca aparecem para o paciente.
+        Sem push nesta fase: apenas selo vermelho no painel.
+      operationId: listDoctorPatientAlerts
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/LabAlertStatus'
+      responses:
+        '200':
+          description: Alertas do paciente e contagem ativa do selo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabAlertList'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+  /doctor/alerts/{alertId}/acknowledge:
+    post:
+      tags: [Medico]
+      summary: Reconhece alerta crítico e remove o selo
+      description: Idempotente para alerta já reconhecido; alerta resolvido retorna 409. Audita sem valores clínicos.
+      operationId: acknowledgeLabAlert
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Alerta reconhecido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabAlert'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          description: Alerta já resolvido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /doctor/alerts/{alertId}/resolve:
+    post:
+      tags: [Medico]
+      summary: Resolve alerta crítico explicitamente
+      description: Idempotente para alerta já resolvido. Correção para valor não crítico ou remoção do resultado também resolve automaticamente, preservando histórico.
+      operationId: resolveLabAlert
+      security:
+        - bearerAuth: []
+      x-papeis: [medico]
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Alerta resolvido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabAlert'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/AcessoNegado'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
   /doctor/search:
     get:
       tags: [Medico]
@@ -1863,7 +1961,7 @@ components:
         updatedAt: { type: string, format: date-time }
     DoctorDocument:
       type: object
-      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, objectiveData, doctorOnlyData, labResults, relevant, includeInReport, createdAt, updatedAt]
+      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, objectiveData, doctorOnlyData, labResults, relevant, includeInReport, alerts, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         patientId: { type: string, format: uuid }
@@ -1898,6 +1996,11 @@ components:
         doctorValidatedBy: { type: string, format: uuid, nullable: true }
         relevant: { type: boolean }
         includeInReport: { type: boolean }
+        alerts:
+          type: array
+          description: Alertas críticos só do médico; nunca no DTO do paciente.
+          items:
+            $ref: '#/components/schemas/LabAlert'
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     UploadCreated:
@@ -1953,7 +2056,7 @@ components:
         available: { type: integer, format: int64 }
     DoctorPatientSummary:
       type: object
-      required: [id, name, ageYears, sex, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, createdAt]
+      required: [id, name, ageYears, sex, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1971,6 +2074,10 @@ components:
           format: int64
           description: Conferência opcional sob validação leve; não é fila obrigatória.
         eventsWithoutComplementCount: { type: integer, format: int64 }
+        activeAlertCount:
+          type: integer
+          format: int64
+          description: Alertas laboratoriais críticos ativos; dirige o selo vermelho ao lado do nome.
         lastDocumentAt: { type: string, format: date-time, nullable: true }
         lastActivityAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
@@ -1989,7 +2096,7 @@ components:
           $ref: '#/components/schemas/SlotUsage'
     ClinicalProfile:
       type: object
-      required: [id, name, dateOfBirth, ageYears, sex, phone, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, relevantDocumentCount, reportDocumentCount, createdAt, updatedAt]
+      required: [id, name, dateOfBirth, ageYears, sex, phone, city, documentCount, eventCount, awaitingOptionalCheckCount, eventsWithoutComplementCount, activeAlertCount, relevantDocumentCount, reportDocumentCount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2009,6 +2116,7 @@ components:
         eventCount: { type: integer, format: int64 }
         awaitingOptionalCheckCount: { type: integer, format: int64 }
         eventsWithoutComplementCount: { type: integer, format: int64 }
+        activeAlertCount: { type: integer, format: int64 }
         relevantDocumentCount: { type: integer, format: int64 }
         reportDocumentCount: { type: integer, format: int64 }
         lastDocumentAt: { type: string, format: date-time, nullable: true }
@@ -2023,7 +2131,7 @@ components:
     DoctorDocumentSummary:
       type: object
       description: Resumo só do médico; marcas nunca aparecem no DTO do paciente.
-      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, relevant, includeInReport, createdAt, updatedAt]
+      required: [id, patientId, patientName, title, status, originalFilename, contentType, sizeBytes, relevant, includeInReport, activeAlertCount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         patientId: { type: string, format: uuid }
@@ -2043,6 +2151,7 @@ components:
         doctorValidatedAt: { type: string, format: date-time, nullable: true }
         relevant: { type: boolean }
         includeInReport: { type: boolean }
+        activeAlertCount: { type: integer, format: int64 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     DoctorDocumentList:
@@ -2056,6 +2165,59 @@ components:
         total: { type: integer, format: int64 }
         page: { type: integer }
         size: { type: integer }
+    LabAlertStatus:
+      type: string
+      enum: [active, acknowledged, resolved]
+    LabAlertSourceState:
+      type: string
+      enum: [extracted, patient_confirmed, doctor_validated]
+      description: extracted = alerta sobre IA ainda não confirmada pelo paciente.
+    LabAlertResolutionReason:
+      type: string
+      enum: [corrected_value, result_removed, extraction_failed, doctor_resolved]
+    LabAlert:
+      type: object
+      required: [id, patientId, patientName, documentId, documentTitle, ruleCode, parameterCode, parameterName, valueNumeric, comparator, unit, thresholdNumeric, status, sourceState, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        patientName: { type: string }
+        documentId: { type: string, format: uuid }
+        documentTitle: { type: string }
+        documentDate: { type: string, format: date, nullable: true }
+        labResultId: { type: string, format: uuid, nullable: true }
+        ruleCode:
+          type: string
+          enum: [neutrophils_low, hemoglobin_low, platelets_low]
+        parameterCode: { type: string }
+        parameterName: { type: string }
+        valueNumeric: { type: number }
+        comparator: { type: string, enum: ['<', '<=', '=', '>=', '>'] }
+        unit: { type: string }
+        thresholdNumeric: { type: number }
+        status:
+          $ref: '#/components/schemas/LabAlertStatus'
+        sourceState:
+          $ref: '#/components/schemas/LabAlertSourceState'
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        acknowledgedBy: { type: string, format: uuid, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy: { type: string, format: uuid, nullable: true }
+        resolutionReason:
+          allOf:
+            - $ref: '#/components/schemas/LabAlertResolutionReason'
+          nullable: true
+    LabAlertList:
+      type: object
+      required: [alerts, activeCount]
+      properties:
+        alerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabAlert'
+        activeCount: { type: integer, format: int64 }
     SearchEventItem:
       type: object
       required: [id, patientId, patientName, eventType, eventDate, createdAt, updatedAt]
