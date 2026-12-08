@@ -49,6 +49,10 @@ app:
     upload-ttl-minutes: 10
     download-ttl-minutes: 5
     max-size-bytes: 26214400
+    # Presigned PUTs live 10 minutes and can be refreshed while pending.
+    # Cleanup waits another 24 hours after the last issued URL expires, so a
+    # slow/resumed upload is never raced by the hourly cleanup job.
+    pending-upload-cleanup-grace-hours: 24
   privacy:
     # No domain/privacy mailbox has been chosen. Leave empty until a real
     # monitored channel exists; the patient UI then says it is not published

@@ -86,6 +86,7 @@ public class TimelineReportGenerator {
     out.append("Relatório da linha do tempo\n");
     out.append("Período: ").append(periodLabel(periodStart, periodEnd)).append("\n");
     out.append("Rascunho gerado a partir dos registros do Patient Journey. ")
+        .append("Ferramenta de organização; não substitui a avaliação médica. ")
         .append("Confira e edite antes de exportar.\n\n");
 
     section(out, "1. Identificação");

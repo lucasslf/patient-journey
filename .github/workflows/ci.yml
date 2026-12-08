@@ -47,19 +47,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: build da imagem da API
         # Contexto apps/: a API depende do módulo compartilhado document-core.
+        # BuildKit cache mount no Dockerfile reduz downloads repetidos do
+        # Maven Central; sem retry automático para não martelar um 429.
+        # (Actions de terceiros fora da allowlist do repo não são usadas.)
         working-directory: apps
-        run: |
-          # O Maven Central às vezes devolve 429 (rate limit) no download
-          # do parent POM — tenta até 3 vezes antes de falhar.
-          for tentativa in 1 2 3; do
-            if docker build -f api/Dockerfile -t oncotimeline-api:ci .; then
-              exit 0
-            fi
-            echo "build falhou (tentativa $tentativa/3); aguardando 30s..."
-            sleep 30
-          done
-          echo "build da imagem da API falhou após 3 tentativas"
-          exit 1
+        run: docker build -f api/Dockerfile -t oncotimeline-api:ci .
       - name: build da imagem da web do médico
         working-directory: apps/web-doctor
         run: |

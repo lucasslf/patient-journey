@@ -88,7 +88,7 @@ class DocumentServiceTest {
         patientAccessGuard,
         auditService,
         new DocumentProperties("documents-bucket", "queue-url", "sa-east-1", "", 10, 5,
-            26_214_400),
+            26_214_400, 24),
         new ObjectMapper(),
         transactionManager);
 
@@ -203,6 +203,45 @@ class DocumentServiceTest {
         () -> service.completeUpload(patient.getUser().getId(), document.getId()));
 
     assertEquals("upload_mismatch", error.getCodigo());
+    verify(extractionQueue, never()).enqueue(any());
+  }
+
+  @Test
+  void refreshUploadUrlLosesToCleanupClaim() {
+    stubPatient();
+    stubDocument();
+    when(documentStorage.createUploadUrl(
+        document.getStorageKey(), document.getContentType(), document.getSizeBytes()))
+        .thenReturn(new DocumentStorage.PresignedUpload(
+            "https://storage.example/upload", Instant.now().plusSeconds(600), Map.of()));
+    when(documentRepository.refreshPendingUploadExpiry(
+        eq(document.getId()), any(), any(), eq(DocumentStatus.PENDING_UPLOAD)))
+        .thenReturn(0);
+    document.setEnqueueClaimToken(UUID.randomUUID());
+    document.setEnqueueClaimedAt(Instant.now());
+
+    ApiException error = assertThrows(ApiException.class,
+        () -> service.refreshUploadUrl(patient.getUser().getId(), document.getId()));
+
+    assertEquals("upload_expired", error.getCodigo());
+  }
+
+  @Test
+  void completeUploadLosesToCleanupClaimWithoutEnqueueing() {
+    stubPatient();
+    stubDocument();
+    when(documentStorage.head(document.getStorageKey()))
+        .thenReturn(Optional.of(new DocumentStorage.StoredObject(
+            document.getSizeBytes(), document.getContentType(), "etag", "version-1")));
+    when(documentRepository.markPendingUploadReceived(
+        eq(document.getId()), any(), eq("etag"), eq("version-1"), any(),
+        eq(DocumentStatus.PENDING_UPLOAD), eq(DocumentStatus.RECEIVED)))
+        .thenReturn(0);
+
+    ApiException error = assertThrows(ApiException.class,
+        () -> service.completeUpload(patient.getUser().getId(), document.getId()));
+
+    assertEquals("upload_expired", error.getCodigo());
     verify(extractionQueue, never()).enqueue(any());
   }
 

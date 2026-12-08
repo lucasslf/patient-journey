@@ -357,3 +357,44 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   lição OOM/CPU. `docs/pilot-metrics.md` define consultas agregadas sem PHI
   para PRD §10; alerta verdadeiro positivo exige adjudicação médica e tempo
   até timeline útil é proxy explícito, não prova de utilidade.
+
+## Fase 6, fatia 2 — prontidão operacional do piloto (2026-12-08)
+
+- **Limpeza de uploads pendentes:** URL pré-assinada vive 10 minutos e pode
+  ser renovada enquanto o documento está `pending_upload`. Job horário na
+  API expira em lote limitado (100) documentos cuja última URL venceu há
+  pelo menos 24 horas (`pending-upload-cleanup-grace-hours`), reivindicando
+  cada linha atomicamente antes de apagar todas as versões/delete markers
+  do objeto parcial/órfão no S3 e marcar `upload_expired`. Falha no S3
+  libera a reivindicação e tenta de novo; conclusão/renovação concorrente
+  perde com `upload_expired` em vez de enfileirar um objeto em exclusão.
+  Auditoria guarda só contagens expiradas/falhas. Revogação/exclusão não
+  bloqueiam essa limpeza porque ela não processa dado clínico, só remove
+  original abandonado; purga de conta continua idempotente.
+- **PWA do paciente:** ícones PNG 192/512 e maskable 512 gerados da marca
+  SVG por script versionado. Service worker cacheia só shell/ativos
+  estáticos versionados, com navegação network-first; nunca cacheia API,
+  documentos, URLs pré-assinadas, autenticação, área do médico, requisições
+  cross-origin/não-GET ou com `Authorization`. Query strings de navegação
+  não são armazenadas. Offline mostra o shell e erro de carregamento, não
+  dado clínico antigo. Atualização ativa sem forçar reload de tarefa em
+  andamento.
+- **Onboarding de médicos:** `docs/doctor-onboarding.md` é o processo do
+  operador (sem cadastro público/admin, sem usuários falsos). Hash BCrypt
+  é gerado lendo a senha do console/stdin, nunca argv. Runbook cobre
+  verificação, convite de uso único, vagas, limitação de reset/rotação,
+  separação staging/produção e hold de produção até os médicos verem o
+  produto.
+- **Revisão de strings/disclaimer:** paciente, médico e relatório PDF/PNG
+  dizem que é ferramenta de organização e não substitui avaliação médica.
+  Paciente não recebe linguagem de interpretação/alerta/relatório; médico
+  vê explicitamente selo sem push e conferência opcional sem fila
+  obrigatória. Termo LGPD continua rascunho e canal de privacidade não
+  publicado continua bloqueador pré-piloto.
+- **CORS de documentos:** wildcard removido. Staging permite só a origem
+  CloudFront exata; produção fica sem regra CORS até a origem real ser
+  configurada em `documents_cors_allowed_origins`, com validação que
+  rejeita wildcard/path. API continua same-origin via CloudFront, sem CORS
+  Spring.
+- **Maven Central 429:** Docker da API usa cache mount do BuildKit e CI não
+  repete automaticamente o build da API para não martelar rate limit.

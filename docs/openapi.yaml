@@ -500,7 +500,10 @@ paths:
         aceitos porque o modelo de extração não os lê) e tamanho (máximo
         25 MB), cria o documento em
         `pending_upload` e devolve URL curta do S3 vinculada a Content-Type e
-        Content-Length. Audita `document.upload_created`.
+        Content-Length. A URL vive 10 minutos e pode ser renovada enquanto
+        pendente; após 24 horas da última expiração sem conclusão, a limpeza
+        marca `upload_expired` e remove objeto parcial/órfão. Audita
+        `document.upload_created`.
       operationId: createDocumentUpload
       security:
         - bearerAuth: []
@@ -534,6 +537,9 @@ paths:
     post:
       tags: [Documentos]
       summary: Emite nova URL curta para upload ainda pendente
+      description: |
+        Se a limpeza de uploads pendentes já reivindicou/expirou o documento,
+        retorna 410 `upload_expired`; o paciente deve enviar outro arquivo.
       operationId: refreshDocumentUploadUrl
       security:
         - bearerAuth: []
@@ -559,6 +565,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Erro'
+        '410':
+          description: Prazo do upload expirou; iniciar um novo upload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
   /documents/{documentId}/complete-upload:
     post:
       tags: [Documentos]
@@ -566,8 +578,9 @@ paths:
       description: |
         Verifica tamanho e tipo no S3, marca `received`, enfileira somente o
         `document_id` e marca `queued`. Idempotente após enfileirar e
-        repetível se o enfileiramento falhar. Audita conclusão e
-        enfileiramento.
+        repetível se o enfileiramento falhar. Se a limpeza reivindicou o
+        upload expirado, retorna 410 `upload_expired` sem enfileirar. Audita
+        conclusão e enfileiramento.
       operationId: completeDocumentUpload
       security:
         - bearerAuth: []

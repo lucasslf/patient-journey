@@ -212,4 +212,141 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
   int releaseEnqueueClaim(
       @Param("documentId") UUID documentId,
       @Param("claimToken") UUID claimToken);
+
+  /**
+   * Stale pending uploads eligible for cleanup. The claim columns are shared
+   * with enqueue claiming, but the states are disjoint: cleanup only claims
+   * PENDING_UPLOAD rows, enqueue only claims RECEIVED rows.
+   */
+  @Query("""
+      select d from Document d
+      where d.status = :pendingStatus
+        and d.uploadExpiresAt <= :cutoff
+        and (d.enqueueClaimToken is null or d.enqueueClaimedAt < :staleBefore)
+      order by d.uploadExpiresAt asc, d.id asc
+      """)
+  List<Document> findStalePendingUploads(
+      @Param("pendingStatus") DocumentStatus pendingStatus,
+      @Param("cutoff") Instant cutoff,
+      @Param("staleBefore") Instant staleBefore,
+      Pageable pageable);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.enqueueClaimToken = :claimToken,
+          d.enqueueClaimedAt = :claimedAt
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and d.uploadExpiresAt <= :cutoff
+        and (d.enqueueClaimToken is null or d.enqueueClaimedAt < :staleBefore)
+      """)
+  int claimPendingUploadCleanup(
+      @Param("documentId") UUID documentId,
+      @Param("claimToken") UUID claimToken,
+      @Param("claimedAt") Instant claimedAt,
+      @Param("cutoff") Instant cutoff,
+      @Param("staleBefore") Instant staleBefore,
+      @Param("pendingStatus") DocumentStatus pendingStatus);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.status = :expiredStatus,
+          d.enqueueClaimToken = null,
+          d.enqueueClaimedAt = null
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and d.enqueueClaimToken = :claimToken
+      """)
+  int expireClaimedPendingUpload(
+      @Param("documentId") UUID documentId,
+      @Param("claimToken") UUID claimToken,
+      @Param("pendingStatus") DocumentStatus pendingStatus,
+      @Param("expiredStatus") DocumentStatus expiredStatus);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.enqueueClaimToken = null,
+          d.enqueueClaimedAt = null
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and d.enqueueClaimToken = :claimToken
+      """)
+  int releasePendingUploadCleanupClaim(
+      @Param("documentId") UUID documentId,
+      @Param("claimToken") UUID claimToken,
+      @Param("pendingStatus") DocumentStatus pendingStatus);
+
+  /**
+   * Refreshing a presigned URL and cleanup claiming are mutually exclusive.
+   * A stale cleanup lease may be taken over by the patient resume path.
+   */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.uploadExpiresAt = :uploadExpiresAt,
+          d.enqueueClaimToken = null,
+          d.enqueueClaimedAt = null
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and (d.enqueueClaimToken is null or d.enqueueClaimedAt < :staleBefore)
+      """)
+  int refreshPendingUploadExpiry(
+      @Param("documentId") UUID documentId,
+      @Param("uploadExpiresAt") Instant uploadExpiresAt,
+      @Param("staleBefore") Instant staleBefore,
+      @Param("pendingStatus") DocumentStatus pendingStatus);
+
+  /**
+   * Completing an upload wins only if cleanup has not claimed the row (or
+   * its lease is stale). This prevents cleanup deleting an object that the
+   * API just accepted as RECEIVED.
+   */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.status = :receivedStatus,
+          d.uploadedAt = :uploadedAt,
+          d.storageEtag = :storageEtag,
+          d.storageVersionId = :storageVersionId,
+          d.enqueueClaimToken = null,
+          d.enqueueClaimedAt = null
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and (d.enqueueClaimToken is null or d.enqueueClaimedAt < :staleBefore)
+      """)
+  int markPendingUploadReceived(
+      @Param("documentId") UUID documentId,
+      @Param("uploadedAt") Instant uploadedAt,
+      @Param("storageEtag") String storageEtag,
+      @Param("storageVersionId") String storageVersionId,
+      @Param("staleBefore") Instant staleBefore,
+      @Param("pendingStatus") DocumentStatus pendingStatus,
+      @Param("receivedStatus") DocumentStatus receivedStatus);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.status = :expiredStatus,
+          d.enqueueClaimToken = null,
+          d.enqueueClaimedAt = null
+      where d.id = :documentId
+        and d.status = :pendingStatus
+        and d.uploadExpiresAt < :now
+        and (d.enqueueClaimToken is null or d.enqueueClaimedAt < :staleBefore)
+      """)
+  int expirePendingUploadIfUnclaimed(
+      @Param("documentId") UUID documentId,
+      @Param("now") Instant now,
+      @Param("staleBefore") Instant staleBefore,
+      @Param("pendingStatus") DocumentStatus pendingStatus,
+      @Param("expiredStatus") DocumentStatus expiredStatus);
 }

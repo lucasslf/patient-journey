@@ -45,6 +45,9 @@ module "patient_journey" {
   # Staging pode rodar com proteção de exclusão desligada.
   db_deletion_protection = false
 
+  # Exact staging CloudFront origin for presigned browser PUT/GET.
+  documents_cors_allowed_origins = ["https://d1r4unb7nk1677.cloudfront.net"]
+
   # Worker de extração ligado só em staging nesta fatia (produção continua
   # desligado). O zip é gerado pelo CI (mvn package em apps/) antes do apply.
   enable_worker   = true

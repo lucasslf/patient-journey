@@ -34,6 +34,12 @@ variable "web_image" {
   default     = ""
 }
 
+variable "documents_cors_allowed_origins" {
+  description = "Exact HTTPS production origin(s) for presigned document URLs. Empty until the real domain/CloudFront origin is chosen; wildcard is rejected."
+  type        = list(string)
+  default     = []
+}
+
 module "patient_journey" {
   source = "../.."
 
@@ -41,6 +47,8 @@ module "patient_journey" {
   alert_email = var.alert_email
   api_image   = var.api_image
   web_image   = var.web_image
+
+  documents_cors_allowed_origins = var.documents_cors_allowed_origins
 
   # Produção: trava contra exclusão acidental do banco.
   db_deletion_protection = true

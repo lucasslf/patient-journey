@@ -75,6 +75,7 @@ serviço ECS é criado) e publica o PWA no S3 + invalida o CloudFront.
 Mesmos passos em `infra/terraform/envs/production`. O deploy de produção
 só acontece após aprovação no GitHub Environment `production` (configurar
 os revisores — sem isso, o job fica parado aguardando aprovação).
+**Hold vigente:** não aprovar produção até os médicos verem o produto.
 
 ## 6. Antes do piloto — pendências que não bloqueiam a Fase 0
 
@@ -90,7 +91,13 @@ os revisores — sem isso, o job fica parado aguardando aprovação).
   `apps/worker/README.md`), ligado só em staging. Produção continua com
   `enable_worker = false` até aprovação explícita — ligar exige revisar a
   residência da inferência (profile global) e o consentimento.
-- **Ícones PNG do PWA** (192/512) e **cache offline** (Fase 1).
+- **CORS do bucket de documentos:** staging permite só a origem CloudFront
+  exata. Produção fica sem regra até `documents_cors_allowed_origins` ser
+  definido com a origem HTTPS real (sem wildcard/path); definir antes do
+  piloto ou upload/download pré-assinado do navegador falha.
+- **Onboarding de médicos:** seguir `docs/doctor-onboarding.md`. Não criar
+  contas de produção nem aprovar deploy de produção até os médicos verem o
+  produto e o hold ser explicitamente retirado.
 
 ## 7. Custos
 

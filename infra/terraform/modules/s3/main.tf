@@ -92,9 +92,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "buckets" {
 
 # Browser uploads/downloads use short-lived presigned URLs directly against
 # S3, so the documents bucket needs CORS. This does not make objects public:
-# every PUT/GET still needs a valid presigned URL. Tighten origins when the
-# production domain is chosen.
+# every PUT/GET still needs a valid presigned URL. Origins are exact and
+# configured per environment; empty means no browser CORS rule at all.
 resource "aws_s3_bucket_cors_configuration" "documents" {
+  count = length(var.documents_cors_allowed_origins) > 0 ? 1 : 0
+
   bucket = aws_s3_bucket.buckets["documents"].id
 
   cors_rule {

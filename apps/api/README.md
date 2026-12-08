@@ -91,21 +91,18 @@ toca no DDL; o schema é o do Flyway, ponto.
 | `APP_PUBLIC_URL` | URL pública do app (monta o link do convite) |
 | `APP_INVITES_EXPIRY_DAYS` | Validade do convite (padrão: 30) |
 
-## Seed de médicos (Fase 0 — sem endpoint de cadastro de médico)
+## Seed de médicos (sem endpoint de cadastro de médico)
 
-O médico é criado pelo operador, direto no banco, com hash BCrypt da
-senha gerado pela classe utilitária:
+Siga `docs/doctor-onboarding.md`. O hash é gerado sem senha em argv:
 
 ```bash
-mvn -q exec:java \
-  -Dexec.mainClass="br.com.oncotimeline.common.BCryptHashGenerator" \
-  -Dexec.args="senha-inicial"
-# saída: o hash a gravar em users.senha_hash (papel MEDICO)
+mvn -q -pl api exec:java \
+  -Dexec.mainClass="br.com.oncotimeline.common.BCryptHashGenerator"
+# prompt no console/stdin; saída: somente o hash BCrypt
 ```
 
-Depois, o vínculo `doctors.user_id` aponta para o `users.id` criado.
-(Este seed é provisório: o cadastro de médicos vira endpoint/admin
-quando o piloto tiver processo de onboarding — fora do MVP.)
+Não crie contas falsas, não reutilize staging em produção e não aprove
+produção enquanto o hold estiver vigente.
 
 ## Testes
 

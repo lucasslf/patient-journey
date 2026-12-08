@@ -12,6 +12,7 @@ import br.com.oncotimeline.privacy.PatientAccessGuard;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -42,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DocumentService {
 
   private static final ZoneId BRAZIL_ZONE = ZoneId.of("America/Sao_Paulo");
+  private static final Duration CLEANUP_LEASE = Duration.ofHours(1);
   private static final long DATABASE_MAX_SIZE_BYTES = 26_214_400L;
   private static final int MAX_OBJECTIVE_DATA_BYTES = 65_536;
   private static final Map<String, String> CONTENT_TYPE_BY_EXTENSION = Map.of(
@@ -147,9 +149,21 @@ public class DocumentService {
     }
     DocumentStorage.PresignedUpload upload = documentStorage.createUploadUrl(
         document.getStorageKey(), document.getContentType(), document.getSizeBytes());
-    document.setUploadExpiresAt(upload.expiresAt());
-    documentRepository.save(document);
-    audit(AtorTipo.PACIENTE, patientUserId, "document.upload_url_issued", document, Map.of());
+    int refreshed = documentRepository.refreshPendingUploadExpiry(
+        document.getId(), upload.expiresAt(), Instant.now().minus(CLEANUP_LEASE),
+        DocumentStatus.PENDING_UPLOAD);
+    if (refreshed == 0) {
+      Document current = findPatientDocument(patient, documentId);
+      if (current.getStatus() == DocumentStatus.UPLOAD_EXPIRED
+          || current.getEnqueueClaimToken() != null) {
+        throw new ApiException(HttpStatus.GONE, "upload_expired",
+            "O prazo para enviar este arquivo expirou. Inicie um novo upload.");
+      }
+      throw conflict("upload_not_pending", "Este documento não está aguardando upload.");
+    }
+    Document refreshedDocument = findPatientDocument(patient, documentId);
+    audit(AtorTipo.PACIENTE, patientUserId, "document.upload_url_issued",
+        refreshedDocument, Map.of());
     return new DocumentDtos.UploadUrl(
         document.getId(), upload.url(), upload.expiresAt(), upload.requiredHeaders());
   }
@@ -406,14 +420,11 @@ public class DocumentService {
     DocumentStorage.StoredObject stored = documentStorage.head(document.getStorageKey())
         .orElse(null);
     if (stored == null) {
-      if (document.getUploadExpiresAt().isBefore(Instant.now())) {
-        transactionTemplate.executeWithoutResult(status -> {
-          Document current = documentRepository.findById(document.getId()).orElseThrow();
-          if (current.getStatus() == DocumentStatus.PENDING_UPLOAD) {
-            current.setStatus(DocumentStatus.UPLOAD_EXPIRED);
-            documentRepository.save(current);
-          }
-        });
+      Instant now = Instant.now();
+      if (document.getUploadExpiresAt().isBefore(now)) {
+        documentRepository.expirePendingUploadIfUnclaimed(
+            document.getId(), now, now.minus(CLEANUP_LEASE),
+            DocumentStatus.PENDING_UPLOAD, DocumentStatus.UPLOAD_EXPIRED);
         throw new ApiException(HttpStatus.GONE, "upload_expired",
             "O prazo para enviar este arquivo expirou. Inicie um novo upload.");
       }
@@ -425,17 +436,24 @@ public class DocumentService {
       throw conflict("upload_mismatch",
           "O arquivo recebido não corresponde ao upload informado.");
     }
-    transactionTemplate.executeWithoutResult(status -> {
+    Instant now = Instant.now();
+    int received = documentRepository.markPendingUploadReceived(
+        document.getId(), now, stored.etag(), stored.versionId(),
+        now.minus(CLEANUP_LEASE),
+        DocumentStatus.PENDING_UPLOAD, DocumentStatus.RECEIVED);
+    if (received == 0) {
       Document current = documentRepository.findById(document.getId()).orElseThrow();
-      if (current.getStatus() == DocumentStatus.PENDING_UPLOAD) {
-        current.setStatus(DocumentStatus.RECEIVED);
-        current.setUploadedAt(Instant.now());
-        current.setStorageEtag(stored.etag());
-        current.setStorageVersionId(stored.versionId());
-        documentRepository.saveAndFlush(current);
-        audit(AtorTipo.PACIENTE, patientUserId, "document.upload_completed", current,
-            Map.of("sizeBytes", current.getSizeBytes()));
+      if (current.getStatus() == DocumentStatus.PENDING_UPLOAD
+          || current.getStatus() == DocumentStatus.UPLOAD_EXPIRED) {
+        throw new ApiException(HttpStatus.GONE, "upload_expired",
+            "O prazo para enviar este arquivo expirou. Inicie um novo upload.");
       }
+      return;
+    }
+    transactionTemplate.executeWithoutResult(status -> {
+      Document receivedDocument = documentRepository.findById(document.getId()).orElseThrow();
+      audit(AtorTipo.PACIENTE, patientUserId, "document.upload_completed", receivedDocument,
+          Map.of("sizeBytes", receivedDocument.getSizeBytes()));
     });
   }
 
