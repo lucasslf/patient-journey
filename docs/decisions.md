@@ -1,4 +1,4 @@
-# Decisões — log das Fases 0, 1, 2 e 3
+# Decisões — log das Fases 0, 1, 2, 3 e 4
 
 Decisões fechadas pelo usuário (não reabrir) estão no plano de
 implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
@@ -33,7 +33,7 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 | Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; worker Lambda também Java 21 (handler puro, sem Spring), decisão de 2026-12-07. |
 | Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
 | Engine do PDF | Fase 5 | Chromium headless vs gerador programático. |
-| Push de alertas | Provisório (2026-12-07) | **Só selo no painel, sem push por enquanto.** Os médicos ainda não responderam; o usuário mandou seguir com o padrão mais fácil e corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
+| Push de alertas | Provisório (2026-12-07) | **Só selo vermelho no painel, sem push por enquanto** (implementado na Fase 4, fatia 1). Os médicos ainda não responderam; corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
 | Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |
 | Runtime do worker / provedor de LLM | **Decidido (2026-12-07): Java 21 Lambda (handler puro) + Bedrock Converse, Claude Sonnet 5.5 no profile global, uma chamada estruturada** | Ver seção "Fase 1, fatia 2" abaixo. Ligado só em staging; produção desligado até aprovação. |
 | Busca por medicamento (US-17/RF-15) | **Adiada na Fase 3 (2026-12-07)** | O MVP não coleta nome de medicamento em nenhum campo. O usuário foi informado de que a Fase 3 deixaria essa busca de fora por enquanto e mandou começar nessa base. Não inventar coleta/busca; reabrir com ponto de coleta e decisão dos médicos. |
@@ -224,8 +224,41 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   texto de busca, título/complemento ou interpretação nos metadados.
   Busca e perfil são escopados por `patient.doctor.id`; marcas e
   `doctorOnlyData` não vazam para paciente/timeline.
-- **Nós que continuam abertos:** alertas com selo (Fase 4, sem push no
-  padrão provisório), geração de relatório/PDF (Fase 5), busca por
+- **Nós que continuam abertos:** geração de relatório/PDF (Fase 5), busca por
   medicamento após existir coleta, limpeza de uploads pendentes, CORS do
   bucket com domínio real, ícones PNG/offline, domínio/HTTPS e decisão
   pré-piloto de cookie HttpOnly/BFF.
+
+
+## Fase 4, fatia 1 — alertas laboratoriais críticos, só selo (2026-12-08)
+
+- **Regras fixas RF-28, sem regras customizadas:** neutrófilos (segmentados)
+  `< 1000/µL`, hemoglobina `< 7,0 g/dL`, plaquetas `< 20000/µL`. Só códigos
+  absolutos em unidade canônica alertam; variantes percentuais
+  (`neutrophils_percent` etc.), unidade errada/ausente e valor não numérico
+  nunca alertam.
+- **Comparadores conservadores:** alerta só quando o resultado estabelece
+  definitivamente valor abaixo do limiar. `Hb < 7` e `Hb <= 6,9` alertam;
+  `Hb < 7,5`, `Hb <= 7`, `Hb > 6` e `Hb >= 6` não alertam.
+- **Momento de avaliação sob validação leve:** o worker avalia na mesma
+  transação em que conclui a extração, para o selo ser oportuno; a API
+  reconcilia de novo na confirmação/correção do paciente e na
+  validação/correção do médico. `sourceState` registra
+  `extracted`/`patient_confirmed`/`doctor_validated`, e a UI do médico
+  rotula alerta sobre IA ainda não confirmada pelo paciente.
+- **Ciclo de vida:** um alerta aberto (`active`/`acknowledged`) por
+  documento + regra, garantido por índice parcial único; reprocessamento e
+  correções atualizam o snapshot em vez de duplicar. Reconhecer remove o
+  selo; resolver é ação explícita do médico; corrigir para valor não
+  crítico ou remover o resultado resolve automaticamente
+  (`corrected_value`/`result_removed`), preservando histórico. Exame novo
+  normal **não** apaga alerta antigo não reconhecido. Falha de
+  reprocessamento resolve com `extraction_failed`.
+- **Backfill:** a migração V7 cria alertas ativos para documentos já
+  `extracted`/`confirmed` com resultado definitivamente crítico, com
+  auditoria de sistema sem valores clínicos nos metadados.
+- **Privacidade:** alertas são só do médico vinculado — selo vermelho com
+  rótulo textual ao lado do nome no painel/lista, seção no perfil clínico e
+  na revisão do documento, com reconhecer/resolver. Nenhum campo de alerta
+  entra em DTO, timeline ou busca do paciente. Sem push até os médicos
+  responderem.

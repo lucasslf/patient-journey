@@ -8,6 +8,7 @@ import {
   type DocumentCategory,
   type DocumentStatus,
   type DoctorSearchResult,
+  type LabAlert,
   type ManualEvent,
   type ManualEventType,
   type TimelineItem,
@@ -25,6 +26,7 @@ import {
 } from "../../lib/clinical";
 import { doctorRoutes } from "../../lib/routes";
 import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
+import { LabAlertBadge, LabAlerts } from "../LabAlerts";
 
 interface ProfileSearchFilters {
   query: string;
@@ -59,12 +61,14 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   const [timelineTo, setTimelineTo] = useState("");
   const [appliedTimeline, setAppliedTimeline] = useState({ type: "", fromDate: "", toDate: "" });
   const [events, setEvents] = useState<ManualEvent[]>([]);
+  const [alerts, setAlerts] = useState<LabAlert[]>([]);
   const [complementDrafts, setComplementDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingEventId, setSavingEventId] = useState<string | null>(null);
+  const [savingAlertId, setSavingAlertId] = useState<string | null>(null);
 
   const loadProfile = useCallback(async () => {
     const loaded = await doctorApi().clinicalProfile(patientId);
@@ -72,6 +76,12 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     setValidatedDiagnosis(loaded.validatedDiagnosis ?? "");
     setCurrentTreatment(loaded.currentTreatment ?? "");
     return loaded;
+  }, [patientId]);
+
+  const loadAlerts = useCallback(async () => {
+    const result = await doctorApi().listPatientAlerts(patientId);
+    setAlerts(result.alerts);
+    return result;
   }, [patientId]);
 
   const loadSearch = useCallback(
@@ -142,6 +152,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
           loadSearch(EMPTY_SEARCH),
           loadTimeline({ type: "", fromDate: "", toDate: "" }, 0, false),
           loadEvents(),
+          loadAlerts(),
         ]);
       } catch (caught) {
         if (!cancelled) setError(caught);
@@ -152,7 +163,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [loadEvents, loadProfile, loadSearch, loadTimeline]);
+  }, [loadAlerts, loadEvents, loadProfile, loadSearch, loadTimeline]);
 
   async function handleProfileSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -215,6 +226,26 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     }
   }
 
+  async function handleAlertAction(alert: LabAlert, action: "acknowledge" | "resolve") {
+    setSavingAlertId(alert.id);
+    setError(null);
+    setNotice(null);
+    try {
+      if (action === "acknowledge") {
+        await doctorApi().acknowledgeAlert(alert.id);
+        setNotice("Alerta reconhecido. O selo vermelho foi removido deste paciente.");
+      } else {
+        await doctorApi().resolveAlert(alert.id);
+        setNotice("Alerta resolvido.");
+      }
+      await Promise.all([loadAlerts(), loadProfile()]);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setSavingAlertId(null);
+    }
+  }
+
   const eventById = new Map(events.map((event) => [event.id, event]));
 
   return (
@@ -235,7 +266,10 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
           <div className="page-heading">
             <div>
               <p className="eyebrow">Perfil clínico</p>
-              <h1>{profile.name}</h1>
+              <h1>
+                {profile.name}{" "}
+                <LabAlertBadge activeAlertCount={profile.activeAlertCount} />
+              </h1>
               <p className="muted">
                 {profile.ageYears} anos · {SEX_LABELS[profile.sex]} · {profile.city} ·
                 nascimento {formatDate(profile.dateOfBirth)}
@@ -269,6 +303,21 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
               <strong className="stat-date">{formatDateTime(profile.lastActivityAt)}</strong>
               <small>último documento {formatDateTime(profile.lastDocumentAt)}</small>
             </div>
+          </section>
+
+          <section className="card" aria-labelledby="patient-alerts-title">
+            <h2 id="patient-alerts-title">Alertas laboratoriais críticos</h2>
+            <p className="muted">
+              Visíveis só para você. Reconhecer remove o selo vermelho; corrigir o
+              valor para fora do limiar resolve automaticamente. Um exame novo normal
+              não apaga um alerta antigo não reconhecido.
+            </p>
+            <LabAlerts
+              alerts={alerts}
+              busyAlertId={savingAlertId}
+              onAcknowledge={(alert) => void handleAlertAction(alert, "acknowledge")}
+              onResolve={(alert) => void handleAlertAction(alert, "resolve")}
+            />
           </section>
 
           <div className="two-column">

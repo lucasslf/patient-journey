@@ -1,5 +1,6 @@
 package br.com.oncotimeline.worker;
 
+import br.com.oncotimeline.documents.CriticalLabAlertEvaluator;
 import br.com.oncotimeline.documents.DocumentCategory;
 import br.com.oncotimeline.documents.DocumentStatus;
 import br.com.oncotimeline.documents.LabResultNormalizer.NormalizedLabResult;
@@ -12,7 +13,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -120,6 +123,7 @@ public class JdbcDocumentStore implements DocumentStore {
           }
         }
         replaceLabResults(connection, document, extraction);
+        reconcileLabAlerts(connection, document, extraction);
         audit(connection, document, "document.extraction_completed", "OK", auditMetadata);
         connection.commit();
         return true;
@@ -156,6 +160,7 @@ public class JdbcDocumentStore implements DocumentStore {
             return false;
           }
         }
+        resolveLabAlertsForFailedExtraction(connection, document);
         audit(connection, document, "document.extraction_failed", "ERRO", auditMetadata);
         connection.commit();
         return true;
@@ -236,6 +241,243 @@ public class JdbcDocumentStore implements DocumentStore {
       }
       insert.executeBatch();
     }
+  }
+
+
+  /**
+   * Phase 4 badge-only alerts: evaluated in the same transaction that stores
+   * extraction, so a critical result badges the linked doctor immediately
+   * (source state EXTRACTED, before patient confirmation). Reconciliation is
+   * idempotent per document + rule; corrections in the API reconcile again.
+   */
+  private void reconcileLabAlerts(
+      Connection connection, WorkerDocument document, ParsedExtraction extraction)
+      throws SQLException {
+    UUID doctorId = doctorId(connection, document.patientId());
+    Map<String, UUID> labResultIds = labResultIds(connection, document.id());
+    Map<String, CriticalLabAlertEvaluator.Candidate> candidates = new LinkedHashMap<>();
+    for (NormalizedLabResult result : extraction.labResults()) {
+      CriticalLabAlertEvaluator.evaluate(result)
+          .ifPresent(candidate -> candidates.put(candidate.ruleCode(), candidate));
+    }
+
+    Map<String, OpenAlert> openByRule = openAlerts(connection, document.id());
+    for (CriticalLabAlertEvaluator.Candidate candidate : candidates.values()) {
+      UUID labResultId = labResultIds.get(candidate.parameterCode() + "|" + candidate.unit());
+      OpenAlert existing = openByRule.remove(candidate.ruleCode());
+      if (existing == null) {
+        UUID alertId = insertLabAlert(connection, document, doctorId, labResultId, candidate);
+        auditLabAlert(connection, document, alertId, "lab_alert.created",
+            Map.of("ruleCode", candidate.ruleCode()));
+      } else if (snapshotChanged(existing, labResultId, candidate)) {
+        updateLabAlert(connection, existing.id(), labResultId, candidate);
+        auditLabAlert(connection, document, existing.id(), "lab_alert.updated",
+            Map.of("ruleCode", candidate.ruleCode()));
+      }
+    }
+
+    for (OpenAlert stale : openByRule.values()) {
+      boolean resultStillPresent = extraction.labResults().stream()
+          .anyMatch(result -> result.parameterCode().equals(stale.parameterCode()));
+      String reason = resultStillPresent ? "CORRECTED_VALUE" : "RESULT_REMOVED";
+      resolveLabAlert(connection, stale.id(), reason);
+      auditLabAlert(connection, document, stale.id(), "lab_alert.auto_resolved",
+          Map.of("ruleCode", stale.ruleCode(), "reason", reason.toLowerCase()));
+    }
+  }
+
+  private void resolveLabAlertsForFailedExtraction(
+      Connection connection, WorkerDocument document) throws SQLException {
+    for (OpenAlert alert : openAlerts(connection, document.id()).values()) {
+      resolveLabAlert(connection, alert.id(), "EXTRACTION_FAILED");
+      auditLabAlert(connection, document, alert.id(), "lab_alert.auto_resolved",
+          Map.of("ruleCode", alert.ruleCode(), "reason", "extraction_failed"));
+    }
+  }
+
+  private UUID doctorId(Connection connection, UUID patientId) throws SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(
+        "SELECT doctor_id FROM patients WHERE id = ?")) {
+      statement.setObject(1, patientId);
+      try (ResultSet rows = statement.executeQuery()) {
+        if (!rows.next()) {
+          throw new SQLException("Patient not found for lab alert evaluation");
+        }
+        return rows.getObject("doctor_id", UUID.class);
+      }
+    }
+  }
+
+  private Map<String, UUID> labResultIds(Connection connection, UUID documentId)
+      throws SQLException {
+    Map<String, UUID> ids = new LinkedHashMap<>();
+    try (PreparedStatement statement = connection.prepareStatement(
+        "SELECT id, parameter_code, unit FROM lab_results WHERE document_id = ?")) {
+      statement.setObject(1, documentId);
+      try (ResultSet rows = statement.executeQuery()) {
+        while (rows.next()) {
+          ids.put(
+              rows.getString("parameter_code") + "|" + rows.getString("unit"),
+              rows.getObject("id", UUID.class));
+        }
+      }
+    }
+    return ids;
+  }
+
+  private Map<String, OpenAlert> openAlerts(Connection connection, UUID documentId)
+      throws SQLException {
+    Map<String, OpenAlert> alerts = new LinkedHashMap<>();
+    String sql = """
+        SELECT id, lab_result_id, rule_code, parameter_code, parameter_name,
+               value_numeric, comparator, unit, threshold_numeric, source_state
+          FROM lab_alerts
+         WHERE document_id = ? AND status IN ('ACTIVE', 'ACKNOWLEDGED')
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, documentId);
+      try (ResultSet rows = statement.executeQuery()) {
+        while (rows.next()) {
+          OpenAlert alert = new OpenAlert(
+              rows.getObject("id", UUID.class),
+              rows.getObject("lab_result_id", UUID.class),
+              rows.getString("rule_code"),
+              rows.getString("parameter_code"),
+              rows.getString("parameter_name"),
+              rows.getBigDecimal("value_numeric"),
+              rows.getString("comparator"),
+              rows.getString("unit"),
+              rows.getBigDecimal("threshold_numeric"),
+              rows.getString("source_state"));
+          alerts.put(alert.ruleCode(), alert);
+        }
+      }
+    }
+    return alerts;
+  }
+
+  private boolean snapshotChanged(
+      OpenAlert existing, UUID labResultId, CriticalLabAlertEvaluator.Candidate candidate) {
+    return !java.util.Objects.equals(existing.labResultId(), labResultId)
+        || !existing.parameterName().equals(candidate.parameterName())
+        || existing.valueNumeric().compareTo(candidate.valueNumeric()) != 0
+        || !existing.comparator().equals(candidate.comparator())
+        || !existing.unit().equals(candidate.unit())
+        || existing.thresholdNumeric().compareTo(candidate.threshold()) != 0
+        || !"EXTRACTED".equals(existing.sourceState());
+  }
+
+  private UUID insertLabAlert(
+      Connection connection,
+      WorkerDocument document,
+      UUID doctorId,
+      UUID labResultId,
+      CriticalLabAlertEvaluator.Candidate candidate) throws SQLException {
+    String sql = """
+        INSERT INTO lab_alerts (
+            patient_id, doctor_id, document_id, lab_result_id, rule_code,
+            parameter_code, parameter_name, value_numeric, comparator, unit,
+            threshold_numeric, status, source_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'EXTRACTED')
+        RETURNING id
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, document.patientId());
+      statement.setObject(2, doctorId);
+      statement.setObject(3, document.id());
+      statement.setObject(4, labResultId);
+      statement.setString(5, candidate.ruleCode());
+      statement.setString(6, candidate.parameterCode());
+      statement.setString(7, candidate.parameterName());
+      statement.setBigDecimal(8, candidate.valueNumeric());
+      statement.setString(9, candidate.comparator());
+      statement.setString(10, candidate.unit());
+      statement.setBigDecimal(11, candidate.threshold());
+      try (ResultSet rows = statement.executeQuery()) {
+        rows.next();
+        return rows.getObject("id", UUID.class);
+      }
+    }
+  }
+
+  private void updateLabAlert(
+      Connection connection,
+      UUID alertId,
+      UUID labResultId,
+      CriticalLabAlertEvaluator.Candidate candidate) throws SQLException {
+    String sql = """
+        UPDATE lab_alerts
+           SET lab_result_id = ?,
+               parameter_name = ?,
+               value_numeric = ?,
+               comparator = ?,
+               unit = ?,
+               threshold_numeric = ?,
+               source_state = 'EXTRACTED'
+         WHERE id = ?
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, labResultId);
+      statement.setString(2, candidate.parameterName());
+      statement.setBigDecimal(3, candidate.valueNumeric());
+      statement.setString(4, candidate.comparator());
+      statement.setString(5, candidate.unit());
+      statement.setBigDecimal(6, candidate.threshold());
+      statement.setObject(7, alertId);
+      statement.executeUpdate();
+    }
+  }
+
+  private void resolveLabAlert(Connection connection, UUID alertId, String reason)
+      throws SQLException {
+    String sql = """
+        UPDATE lab_alerts
+           SET status = 'RESOLVED',
+               resolved_at = now(),
+               resolved_by = NULL,
+               resolution_reason = ?::lab_alert_resolution_reason
+         WHERE id = ? AND status IN ('ACTIVE', 'ACKNOWLEDGED')
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, reason);
+      statement.setObject(2, alertId);
+      statement.executeUpdate();
+    }
+  }
+
+  private void auditLabAlert(
+      Connection connection,
+      WorkerDocument document,
+      UUID alertId,
+      String action,
+      Map<String, Object> metadata) throws SQLException {
+    String sql = """
+        INSERT INTO audit_log (
+            ator_tipo, ator_id, acao, resource_tipo, resource_id, patient_id,
+            metadados, resultado)
+        VALUES ('SISTEMA'::ator_tipo, NULL, ?, 'lab_alert', ?, ?, ?::jsonb,
+                'OK'::audit_resultado)
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, action);
+      statement.setString(2, alertId.toString());
+      statement.setObject(3, document.patientId());
+      statement.setString(4, metadataJson(metadata));
+      statement.executeUpdate();
+    }
+  }
+
+  private record OpenAlert(
+      UUID id,
+      UUID labResultId,
+      String ruleCode,
+      String parameterCode,
+      String parameterName,
+      BigDecimal valueNumeric,
+      String comparator,
+      String unit,
+      BigDecimal thresholdNumeric,
+      String sourceState) {
   }
 
   private void audit(

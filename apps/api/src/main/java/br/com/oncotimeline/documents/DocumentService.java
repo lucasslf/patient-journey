@@ -1,5 +1,6 @@
 package br.com.oncotimeline.documents;
 
+import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.domain.AtorTipo;
@@ -63,6 +64,7 @@ public class DocumentService {
   private final DocumentStorage documentStorage;
   private final ExtractionQueue extractionQueue;
   private final LabResultNormalizer labResultNormalizer;
+  private final LabAlertService labAlertService;
   private final AuditService auditService;
   private final DocumentProperties properties;
   private final ObjectMapper objectMapper;
@@ -76,6 +78,7 @@ public class DocumentService {
       DocumentStorage documentStorage,
       ExtractionQueue extractionQueue,
       LabResultNormalizer labResultNormalizer,
+      LabAlertService labAlertService,
       AuditService auditService,
       DocumentProperties properties,
       ObjectMapper objectMapper,
@@ -87,6 +90,7 @@ public class DocumentService {
     this.documentStorage = documentStorage;
     this.extractionQueue = extractionQueue;
     this.labResultNormalizer = labResultNormalizer;
+    this.labAlertService = labAlertService;
     this.auditService = auditService;
     this.properties = properties;
     this.objectMapper = objectMapper;
@@ -269,6 +273,7 @@ public class DocumentService {
     document.setPatientConfirmedAt(Instant.now());
     document.setStatus(DocumentStatus.CONFIRMED);
     documentRepository.save(document);
+    labAlertService.reconcileDocument(document, AtorTipo.PACIENTE, patientUserId);
     audit(AtorTipo.PACIENTE, patientUserId, "document.extraction_confirmed", document,
         Map.of("changedFields", changed));
     return patientDocument(document);
@@ -295,7 +300,10 @@ public class DocumentService {
         fromDate, toDate,
         PageRequest.of(page, size, sort));
     DocumentDtos.DoctorDocumentList list = new DocumentDtos.DoctorDocumentList(
-        result.getContent().stream().map(DocumentDtos.DoctorDocumentSummary::of).toList(),
+        result.getContent().stream()
+            .map(document -> DocumentDtos.DoctorDocumentSummary.of(
+                document, labAlertService.activeCountForDocument(document.getId())))
+            .toList(),
         result.getTotalElements(), page, size);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "document.list_read", "document",
         null, patient, Map.of("returned", list.documents().size()),
@@ -347,6 +355,7 @@ public class DocumentService {
     document.setDoctorValidatedAt(Instant.now());
     document.setDoctorValidatedBy(doctor);
     documentRepository.save(document);
+    labAlertService.reconcileDocument(document, AtorTipo.MEDICO, doctorUserId);
     audit(AtorTipo.MEDICO, doctorUserId, "document.doctor_validated", document,
         Map.of("changedFields", changed));
     return doctorDocument(document);
@@ -524,7 +533,7 @@ public class DocumentService {
       result.setResultDate(normalized.resultDate());
       return result;
     }).toList();
-    labResultRepository.saveAll(replacements);
+    labResultRepository.saveAllAndFlush(replacements);
   }
 
   private boolean objectiveDataChanged(Document document, Map<String, Object> objectiveData) {
@@ -639,6 +648,7 @@ public class DocumentService {
         document.getDoctorValidatedBy() == null ? null : document.getDoctorValidatedBy().getId(),
         document.isDoctorRelevant(),
         document.isIncludeInReport(),
+        labAlertService.documentAlerts(document.getId()),
         document.getCreatedAt(),
         document.getUpdatedAt());
   }

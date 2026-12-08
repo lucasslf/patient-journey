@@ -1,5 +1,7 @@
 package br.com.oncotimeline.documents;
 
+import br.com.oncotimeline.alerts.LabAlertStatus;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.format.FormatterRegistry;
@@ -19,5 +21,6 @@ public class DocumentWebConfig implements WebMvcConfigurer {
   public void addFormatters(FormatterRegistry registry) {
     registry.addConverter(String.class, DocumentCategory.class, DocumentCategory::fromLabel);
     registry.addConverter(String.class, DocumentStatus.class, DocumentStatus::fromLabel);
+    registry.addConverter(String.class, LabAlertStatus.class, LabAlertStatus::fromLabel);
   }
 }

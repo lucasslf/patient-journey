@@ -43,6 +43,10 @@ export function DashboardScreen() {
     (sum, patient) => sum + patient.awaitingOptionalCheckCount,
     0,
   );
+  const activeAlerts = patients.reduce(
+    (sum, patient) => sum + patient.activeAlertCount,
+    0,
+  );
 
   return (
     <ProtectedDoctor>
@@ -78,6 +82,11 @@ export function DashboardScreen() {
           <span>Eventos</span>
           <strong>{data ? eventCount : "—"}</strong>
           <small>registrados na jornada</small>
+        </div>
+        <div className="stat card stat-alert">
+          <span>Alertas críticos ativos</span>
+          <strong>{data ? activeAlerts : "—"}</strong>
+          <small>nos pacientes listados; selo vermelho ao lado do nome</small>
         </div>
         <div className="stat card">
           <span>Conferência opcional</span>
@@ -125,8 +134,8 @@ export function DashboardScreen() {
       <InviteManager slots={data?.slots ?? null} onChanged={() => void load(appliedQuery)} />
 
       <p className="muted small">
-        Selo de alertas entra na Fase 4 e relatório na Fase 5; nenhum dos dois é exibido
-        como dado real nesta fase.
+        Alertas críticos aparecem só neste painel do médico (selo vermelho, sem push
+        por enquanto). Relatório entra na Fase 5.
       </p>
     </ProtectedDoctor>
   );

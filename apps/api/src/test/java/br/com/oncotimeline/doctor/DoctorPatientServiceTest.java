@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
@@ -54,6 +55,8 @@ class DoctorPatientServiceTest {
   @Mock
   private ManualEventRepository manualEventRepository;
   @Mock
+  private LabAlertService labAlertService;
+  @Mock
   private AuditService auditService;
 
   private DoctorPatientService service;
@@ -64,7 +67,7 @@ class DoctorPatientServiceTest {
   void setup() {
     service = new DoctorPatientService(
         doctorRepository, patientRepository, inviteTokenRepository, documentRepository,
-        manualEventRepository, auditService, 5);
+        manualEventRepository, labAlertService, auditService, 5);
     doctor = doctor();
     patient = patient(doctor);
   }
@@ -85,6 +88,7 @@ class DoctorPatientServiceTest {
     assertEquals("Maria Silva", result.patients().get(0).name());
     assertEquals(3, result.patients().get(0).documentCount());
     assertEquals(1, result.patients().get(0).awaitingOptionalCheckCount());
+    assertEquals(2, result.patients().get(0).activeAlertCount());
     assertEquals(5, result.slots().limit());
     assertEquals(3, result.slots().occupied());
     assertEquals(2, result.slots().available());
@@ -214,6 +218,7 @@ class DoctorPatientServiceTest {
         eq(patient.getId()), any())).thenReturn(1L);
     when(manualEventRepository.countByPatientIdAndDoctorComplementIsNull(patient.getId()))
         .thenReturn(1L);
+    when(labAlertService.activeCountForPatient(patient.getId())).thenReturn(2L);
     when(documentRepository.findFirstByPatientIdOrderByCreatedAtDescIdDesc(patient.getId()))
         .thenReturn(Optional.of(document(patient)));
     when(documentRepository.findFirstByPatientIdOrderByUpdatedAtDescIdDesc(patient.getId()))

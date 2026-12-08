@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { PatientSummary } from "../lib/api";
 import { formatDateTime, SEX_LABELS } from "../lib/clinical";
 import { doctorRoutes } from "../lib/routes";
+import { LabAlertBadge } from "./LabAlerts";
 
 export function PatientCards({ patients }: { patients: PatientSummary[] }) {
   if (patients.length === 0) {
@@ -21,7 +22,8 @@ export function PatientCards({ patients }: { patients: PatientSummary[] }) {
           <div className="card-heading">
             <div>
               <h2>
-                <Link href={doctorRoutes.patient(patient.id)}>{patient.name}</Link>
+                <Link href={doctorRoutes.patient(patient.id)}>{patient.name}</Link>{" "}
+                <LabAlertBadge activeAlertCount={patient.activeAlertCount} />
               </h2>
               <p className="muted">
                 {patient.ageYears} anos · {SEX_LABELS[patient.sex]} · {patient.city}

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.domain.Doctor;
@@ -55,6 +56,8 @@ class DocumentServiceTest {
   @Mock
   private ExtractionQueue extractionQueue;
   @Mock
+  private LabAlertService labAlertService;
+  @Mock
   private AuditService auditService;
   @Mock
   private PlatformTransactionManager transactionManager;
@@ -74,6 +77,7 @@ class DocumentServiceTest {
         documentStorage,
         extractionQueue,
         new LabResultNormalizer(),
+        labAlertService,
         auditService,
         new DocumentProperties("documents-bucket", "queue-url", "sa-east-1", "", 10, 5,
             26_214_400),
@@ -288,6 +292,9 @@ class DocumentServiceTest {
     assertEquals("hemoglobin", saved.get(1).getParameterCode());
     assertEquals(new BigDecimal("6.8"), saved.get(1).getValueNumeric());
     assertEquals("platelets", saved.get(2).getParameterCode());
+    verify(labAlertService).reconcileDocument(
+        eq(document), eq(br.com.oncotimeline.domain.AtorTipo.PACIENTE),
+        eq(patient.getUser().getId()));
     assertEquals(new BigDecimal("19500"), saved.get(2).getValueNumeric());
   }
 

@@ -5,6 +5,10 @@ import type {
   DocumentStatus,
   Invite,
   InviteStatus,
+  LabAlert,
+  LabAlertResolutionReason,
+  LabAlertSourceState,
+  LabAlertStatus,
   LabResult,
   LabResultInput,
   ManualEventType,
@@ -307,4 +311,39 @@ export function buildValidationRequest(
     relevant: metadata.relevant,
     includeInReport: metadata.includeInReport,
   };
+}
+
+
+export const LAB_ALERT_STATUS_LABELS: Record<LabAlertStatus, string> = {
+  active: "Alerta ativo",
+  acknowledged: "Alerta reconhecido",
+  resolved: "Alerta resolvido",
+};
+
+export const LAB_ALERT_SOURCE_LABELS: Record<LabAlertSourceState, string> = {
+  extracted: "Extraído por IA — aguardando confirmação do paciente",
+  patient_confirmed: "Confirmado pelo paciente",
+  doctor_validated: "Validado pelo médico",
+};
+
+export const LAB_ALERT_RESOLUTION_LABELS: Record<LabAlertResolutionReason, string> = {
+  corrected_value: "Valor corrigido para fora do limiar crítico",
+  result_removed: "Resultado removido na correção",
+  extraction_failed: "Extração falhou no reprocessamento",
+  doctor_resolved: "Resolvido pelo médico",
+};
+
+export function labAlertBadgeLabel(activeAlertCount: number): string {
+  return activeAlertCount === 1
+    ? "1 alerta laboratorial crítico ativo"
+    : `${activeAlertCount} alertas laboratoriais críticos ativos`;
+}
+
+export function formatLabAlertValue(alert: LabAlert): string {
+  const comparator = alert.comparator && alert.comparator !== "=" ? `${alert.comparator} ` : "";
+  return `${comparator}${formatBrazilianNumber(alert.valueNumeric)} ${alert.unit}`;
+}
+
+export function formatLabAlertThreshold(alert: LabAlert): string {
+  return `< ${formatBrazilianNumber(alert.thresholdNumeric)} ${alert.unit}`;
 }

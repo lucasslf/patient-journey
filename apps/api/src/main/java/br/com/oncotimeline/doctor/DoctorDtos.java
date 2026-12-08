@@ -37,6 +37,7 @@ public final class DoctorDtos {
       long eventCount,
       long awaitingOptionalCheckCount,
       long eventsWithoutComplementCount,
+      long activeAlertCount,
       Instant lastDocumentAt,
       Instant lastActivityAt,
       Instant createdAt) {
@@ -68,6 +69,7 @@ public final class DoctorDtos {
       long eventCount,
       long awaitingOptionalCheckCount,
       long eventsWithoutComplementCount,
+      long activeAlertCount,
       long relevantDocumentCount,
       long reportDocumentCount,
       Instant lastDocumentAt,

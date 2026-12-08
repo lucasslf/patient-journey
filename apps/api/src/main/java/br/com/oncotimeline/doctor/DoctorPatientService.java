@@ -1,5 +1,6 @@
 package br.com.oncotimeline.doctor;
 
+import br.com.oncotimeline.alerts.LabAlertService;
 import br.com.oncotimeline.audit.AuditService;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.DocumentCategory;
@@ -39,9 +40,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Every read is scoped to patients linked to the authenticated doctor.
  * Audit metadata contains counts and changed-field names only, never search
- * text, diagnosis, treatment, event titles, or complements. Alerts (Phase 4)
- * and reports (Phase 5) are not represented here; awaiting-check counts are
- * optional spot-checks under light validation, not a mandatory queue.
+ * text, diagnosis, treatment, event titles, or complements. Active lab
+ * alert counts drive the Phase 4 red badge; reports (Phase 5) are not
+ * represented here. Awaiting-check counts are optional spot-checks under
+ * light validation, not a mandatory queue.
  */
 @Service
 public class DoctorPatientService {
@@ -80,6 +82,7 @@ public class DoctorPatientService {
   private final InviteTokenRepository inviteTokenRepository;
   private final DocumentRepository documentRepository;
   private final ManualEventRepository manualEventRepository;
+  private final LabAlertService labAlertService;
   private final AuditService auditService;
   private final int maxSlotsPerDoctor;
 
@@ -89,6 +92,7 @@ public class DoctorPatientService {
       InviteTokenRepository inviteTokenRepository,
       DocumentRepository documentRepository,
       ManualEventRepository manualEventRepository,
+      LabAlertService labAlertService,
       AuditService auditService,
       @Value("${app.invites.max-slots-per-doctor:5}") int maxSlotsPerDoctor) {
     this.doctorRepository = doctorRepository;
@@ -96,6 +100,7 @@ public class DoctorPatientService {
     this.inviteTokenRepository = inviteTokenRepository;
     this.documentRepository = documentRepository;
     this.manualEventRepository = manualEventRepository;
+    this.labAlertService = labAlertService;
     this.auditService = auditService;
     this.maxSlotsPerDoctor = maxSlotsPerDoctor;
   }
@@ -180,7 +185,8 @@ public class DoctorPatientService {
             fromDate, toDate, pageable);
     DocumentDtos.DoctorDocumentList documents = new DocumentDtos.DoctorDocumentList(
         documentPage.getContent().stream()
-            .map(DocumentDtos.DoctorDocumentSummary::of)
+            .map(document -> DocumentDtos.DoctorDocumentSummary.of(
+                document, labAlertService.activeCountForDocument(document.getId())))
             .toList(),
         documentPage.getTotalElements(), page, size);
 
@@ -235,6 +241,7 @@ public class DoctorPatientService {
         counts.eventCount(),
         counts.awaitingOptionalCheckCount(),
         counts.eventsWithoutComplementCount(),
+        counts.activeAlertCount(),
         counts.lastDocumentAt(),
         counts.lastActivityAt(),
         patient.getCriadoEm());
@@ -260,6 +267,7 @@ public class DoctorPatientService {
         counts.eventCount(),
         counts.awaitingOptionalCheckCount(),
         counts.eventsWithoutComplementCount(),
+        counts.activeAlertCount(),
         documentRepository.countByPatientIdAndDoctorRelevantTrue(patient.getId()),
         documentRepository.countByPatientIdAndIncludeInReportTrue(patient.getId()),
         counts.lastDocumentAt(),
@@ -289,6 +297,7 @@ public class DoctorPatientService {
         documentRepository.countByPatientIdAndStatusInAndDoctorValidatedAtIsNull(
             patientId, OPTIONAL_CHECK_STATUSES),
         manualEventRepository.countByPatientIdAndDoctorComplementIsNull(patientId),
+        labAlertService.activeCountForPatient(patientId),
         lastDocumentAt,
         lastActivityAt);
   }
@@ -298,6 +307,7 @@ public class DoctorPatientService {
       long eventCount,
       long awaitingOptionalCheckCount,
       long eventsWithoutComplementCount,
+      long activeAlertCount,
       Instant lastDocumentAt,
       Instant lastActivityAt) {
   }
