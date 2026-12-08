@@ -46,9 +46,6 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
 
   long countByPatientId(UUID patientId);
 
-  List<ManualEvent> findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(
-      UUID patientId, Pageable pageable);
-
   void deleteByPatientId(UUID patientId);
 
   long countByPatientIdAndDoctorComplementIsNull(UUID patientId);

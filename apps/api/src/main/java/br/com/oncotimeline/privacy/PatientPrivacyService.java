@@ -139,7 +139,8 @@ public class PatientPrivacyService {
             patient.getId(), PageRequest.of(0, MAX_EXPORT_DOCUMENTS + 1));
     List<ManualEvent> events = manualEventRepository
         .findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(
-            patient.getId(), PageRequest.of(0, MAX_EXPORT_EVENTS + 1));
+            patient.getId(), PageRequest.of(0, MAX_EXPORT_EVENTS + 1))
+        .getContent();
     if (documents.size() > MAX_EXPORT_DOCUMENTS || events.size() > MAX_EXPORT_EVENTS) {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "export_too_large",
           "Há registros demais para exportar de uma vez. Solicite ajuda pelo canal de privacidade.");

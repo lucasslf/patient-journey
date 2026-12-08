@@ -51,6 +51,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @ExtendWith(MockitoExtension.class)
@@ -109,7 +110,7 @@ class PatientPrivacyServiceTest {
         .thenReturn(List.of(document));
     when(manualEventRepository
         .findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(eq(patient.getId()), any()))
-        .thenReturn(List.of(event));
+        .thenReturn(new PageImpl<>(List.of(event)));
     when(labResultRepository.findByDocumentIdIn(List.of(document.getId())))
         .thenReturn(List.of(lab));
     when(consentRecordRepository.findByPatientIdOrderByConcedidoEmAscIdAsc(patient.getId()))

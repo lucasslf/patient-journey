@@ -34,3 +34,29 @@ ALTER TABLE audit_log
     DROP CONSTRAINT audit_log_patient_id_fkey,
     ADD CONSTRAINT audit_log_patient_id_fkey
         FOREIGN KEY (patient_id) REFERENCES patients (id) ON DELETE SET NULL;
+
+-- The FK SET NULL above is an UPDATE, so the append-only trigger must allow
+-- exactly that minimization and nothing else: patient_id old -> NULL, every
+-- other column unchanged, and only after the patient row is gone (the FK
+-- referential action). Direct updates while the patient exists still fail.
+CREATE OR REPLACE FUNCTION prevent_audit_log_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF TG_OP = 'UPDATE'
+        AND OLD.patient_id IS NOT NULL
+        AND NEW.patient_id IS NULL
+        AND NEW.id = OLD.id
+        AND NEW.criado_em = OLD.criado_em
+        AND NEW.ator_tipo IS NOT DISTINCT FROM OLD.ator_tipo
+        AND NEW.ator_id IS NOT DISTINCT FROM OLD.ator_id
+        AND NEW.acao = OLD.acao
+        AND NEW.resource_tipo = OLD.resource_tipo
+        AND NEW.resource_id IS NOT DISTINCT FROM OLD.resource_id
+        AND NEW.metadados = OLD.metadados
+        AND NEW.resultado = OLD.resultado
+        AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = OLD.patient_id) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'audit_log é append-only: % não é permitido (registre um novo evento)', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
