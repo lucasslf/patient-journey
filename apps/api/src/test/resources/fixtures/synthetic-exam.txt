@@ -1,0 +1,6 @@
+EXAME SINTETICO - SEM DADOS REAIS - SOMENTE TESTE AUTOMATIZADO
+Paciente ficticio de ensaio do piloto.
+Hemograma com contagem de plaquetas
+Segmentados: 850 /uL
+Hemoglobina: 12,5 g/dL
+Plaquetas: 250.000 /uL

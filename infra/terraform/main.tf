@@ -97,6 +97,8 @@ module "alarms" {
   web_service_name      = module.ecs.web_service_name
   db_instance_id        = module.rds.instance_id
   alb_arn_suffix        = module.ecs.alb_arn_suffix
+  worker_function_name  = module.sqs_lambda.worker_function_name
+  extraction_dlq_name   = module.sqs_lambda.dlq_name
 
   providers = {
     aws         = aws

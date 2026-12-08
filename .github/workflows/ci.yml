@@ -77,6 +77,26 @@ jobs:
       # apply time (staging outage 2026-12-08); validate cannot catch it.
       - name: guard CloudFront forwarded headers
         run: python3 infra/terraform/scripts/check-cloudfront-forwarded-headers.py
+      # Deploy-role additions that were once added by hand in IAM must stay
+      # codified (Bedrock retention, Lambda event source mappings,
+      # CloudFront origin request policies) and must not silently widen.
+      - name: guard deploy-role policy additions
+        run: |
+          python3 - <<'PYEOF'
+          import json, sys
+          doc = json.load(open('infra/iam/github-deploy-policy-additions.json'))
+          sids = {st.get('Sid') for st in doc['Statement']}
+          required = {'BedrockDataRetention', 'LambdaEventSourceMappings',
+                      'CloudFrontOriginRequestPolicies',
+                      'CloudFrontListOriginRequestPolicies'}
+          if sids != required:
+              print(f'statements {sorted(sids)} != {sorted(required)}'); sys.exit(1)
+          for st in doc['Statement']:
+              actions = st['Action'] if isinstance(st['Action'], list) else [st['Action']]
+              if any('*' in a for a in actions):
+                  print(f"wildcard action in {st['Sid']}"); sys.exit(1)
+          print('Deploy-role policy additions OK.')
+          PYEOF
       - run: terraform fmt -check -recursive
         working-directory: infra/terraform
       - name: validate (raiz)
