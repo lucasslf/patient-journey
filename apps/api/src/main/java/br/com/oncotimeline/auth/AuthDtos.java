@@ -22,14 +22,26 @@ public final class AuthDtos {
       String senha) {
   }
 
-  public record RefreshRequest(
-      @NotBlank(message = "Refresh token é obrigatório.")
-      String refreshToken) {
+  public record ChangePasswordRequest(
+      @NotBlank(message = "Informe sua senha atual.")
+      String senhaAtual,
+
+      @NotBlank(message = "Informe a nova senha.")
+      @Size(min = 12, max = 72,
+          message = "A nova senha deve ter entre 12 e 72 caracteres.")
+      String novaSenha,
+
+      @NotBlank(message = "Confirme a nova senha.")
+      String confirmacaoNovaSenha) {
   }
 
+  /**
+   * Access-token response. The rotating refresh token is deliberately not
+   * part of this JSON: it only travels in an HttpOnly cookie scoped to
+   * /api/auth (see AuthCookieManager).
+   */
   public record TokenResponse(
       String accessToken,
-      String refreshToken,
       String tokenType,
       Instant expiraEm,
       UsuarioResumo usuario) {

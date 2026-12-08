@@ -398,3 +398,42 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   Spring.
 - **Maven Central 429:** Docker da API usa cache mount do BuildKit e CI não
   repete automaticamente o build da API para não martelar rate limit.
+
+## Fase 6, fatia 3 — sessão e senha (2026-12-08)
+
+- **Refresh só em cookie HttpOnly:** login/refresh/alteração de senha
+  devolvem só o access token curto no JSON (memória do navegador). O
+  refresh rotativo (30 dias, hash no banco) vai apenas em cookie
+  `oncotimeline_refresh_<papel>`, HttpOnly, SameSite=Strict, `Path=/api/auth`,
+  Secure em ambiente implantado. Um cookie por papel porque paciente e
+  médico compartilham a origem CloudFront: sessões coexistem e login com
+  papel errado revoga/limpa só o cookie daquele papel. Clientes selecionam
+  o cookie com `X-Session-App`; o servidor valida token e papel.
+- **Nada em web storage:** `sessionStorage` não guarda mais refresh nem
+  resumo do usuário; a entrada legada é apagada na inicialização dos dois
+  apps. Recarregar restaura a sessão via `POST /auth/refresh` (cookie).
+  Refresh é single-flight por aba e serializado entre abas com Web Locks
+  quando disponível, porque o cookie rotaciona a cada uso. Service worker
+  continua sem cachear API/auth.
+- **CSRF:** endpoints de auth (login/refresh/logout/senha) exigem
+  Origin/Referer da allowlist exata `AUTH_ALLOWED_ORIGINS` (sem wildcard),
+  além de SameSite=Strict e corpo JSON. Terraform alimenta a allowlist com
+  as mesmas origens exatas do CORS de documentos (staging CloudFront;
+  produção vazia falha fechado até domínio/origem real) e fixa
+  `AUTH_COOKIE_SECURE=true` no ECS. CloudFront encaminha Origin/Referer e
+  cookies em `/api/*`. Local HTTP exige opt-in explícito
+  (`AUTH_COOKIE_SECURE=false` + origens locais). Sem CORS Spring: API é
+  same-origin.
+- **Logout sem access válido:** idempotente pelo cookie (revoga e limpa),
+  protegido pela checagem de origem; não exige refresh-first.
+- **Alteração de senha:** paciente (Privacidade) e médico (painel) com
+  senha atual + nova de 12–72 caracteres e confirmação. Revoga todas as
+  sessões de refresh e emite uma nova só para o navegador atual; access
+  tokens de outros aparelhos vivem no máximo o TTL curto do JWT. Audita
+  `senha_alterada`/`falha_alteracao_senha` sem segredos. Senha atual errada
+  retorna 422 (clientes não fazem rotate+retry) e há limite em memória de
+  5 falhas/15 min por usuário na instância da API — limitador compartilhado
+  é item pré-escala. Sem reset por e-mail até existir domínio/caixa
+  verificados; runbook de onboarding mantém reset assistido pelo operador.
+- **Sem migração:** `refresh_tokens` não muda; sessões antigas em
+  `sessionStorage` são descartadas e exigem novo login após o deploy.

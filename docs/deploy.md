@@ -95,6 +95,13 @@ os revisores — sem isso, o job fica parado aguardando aprovação).
   exata. Produção fica sem regra até `documents_cors_allowed_origins` ser
   definido com a origem HTTPS real (sem wildcard/path); definir antes do
   piloto ou upload/download pré-assinado do navegador falha.
+- **Cookie de refresh/CSRF:** a mesma lista de origens exatas alimenta
+  `AUTH_ALLOWED_ORIGINS` na API (allowlist de Origin nos endpoints de auth)
+  e `AUTH_COOKIE_SECURE=true` é fixo no ECS. Produção sem origem configurada
+  falha fechado no login/refresh — definir a origem real junto com o domínio
+  antes de promover. CloudFront encaminha `Origin`/`Referer` e cookies em
+  `/api/*`. Desenvolvimento local HTTP exige explicitamente
+  `AUTH_COOKIE_SECURE=false` + origens locais (ver `apps/api/README.md`).
 - **Onboarding de médicos:** seguir `docs/doctor-onboarding.md`. Não criar
   contas de produção nem aprovar deploy de produção até os médicos verem o
   produto e o hold ser explicitamente retirado.

@@ -84,7 +84,14 @@ paths:
                   example: senha-forte-123
       responses:
         '200':
-          description: Login realizado. Audita `login`.
+          description: |
+            Login realizado. Audita `login`. O refresh token vai só no
+            cookie HttpOnly `oncotimeline_refresh_<papel>` (SameSite=Strict,
+            Path=/api/auth), nunca no JSON.
+          headers:
+            Set-Cookie:
+              description: Cookie de refresh rotativo (HttpOnly, Secure em ambiente implantado).
+              schema: { type: string }
           content:
             application/json:
               schema:
@@ -102,42 +109,85 @@ paths:
   /auth/refresh:
     post:
       tags: [Auth]
-      summary: Renova o par de tokens (rotaciona o refresh token)
+      summary: Renova o access token (rotaciona o cookie de refresh)
       description: |
-        O refresh token enviado é revogado e um novo par é emitido.
-        Refresh revogado, expirado ou desconhecido retorna 401.
+        Sem corpo: o refresh vem do cookie HttpOnly do papel selecionado
+        pelo header `X-Session-App` (`paciente` ou `medico`). O token
+        apresentado é revogado e um novo cookie é emitido. Cookie ausente,
+        revogado, expirado ou de outro papel retorna 401. Origem fora da
+        allowlist exata retorna 403 (CSRF).
       operationId: refresh
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [refreshToken]
-              properties:
-                refreshToken:
-                  type: string
-                  description: Refresh token recebido no login ou no refresh anterior.
+      parameters:
+        - name: X-Session-App
+          in: header
+          required: true
+          schema: { type: string, enum: [paciente, medico] }
       responses:
         '200':
-          description: Novo par de tokens.
+          description: Novo access token e novo cookie de refresh.
+          headers:
+            Set-Cookie:
+              description: Cookie de refresh rotacionado.
+              schema: { type: string }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPair'
         '401':
-          description: Refresh token inválido, expirado ou revogado.
+          description: Sessão inválida, expirada ou revogada.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Erro'
               example:
                 erro: { codigo: sessao_invalida, mensagem: "Sessão inválida ou expirada. Faça login novamente." }
+        '403':
+          description: Origem não permitida (CSRF).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: { codigo: origem_nao_permitida, mensagem: "Origem não permitida para esta solicitação." }
   /auth/logout:
     post:
       tags: [Auth]
-      summary: Encerra a sessão (revoga o refresh token)
+      summary: Encerra a sessão do cookie (revoga o refresh e limpa o cookie)
+      description: |
+        Sem corpo e idempotente: revoga o refresh do cookie do papel em
+        `X-Session-App` e devolve `Set-Cookie` expirado. Não exige access
+        token válido, para funcionar com access expirado; origem fora da
+        allowlist retorna 403 (CSRF). Audita `logout` quando revoga.
       operationId: logout
+      parameters:
+        - name: X-Session-App
+          in: header
+          required: true
+          schema: { type: string, enum: [paciente, medico] }
+      responses:
+        '204':
+          description: Sessão encerrada e cookie limpo.
+          headers:
+            Set-Cookie:
+              description: Cookie de refresh expirado.
+              schema: { type: string }
+        '403':
+          description: Origem não permitida (CSRF).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /auth/password:
+    post:
+      tags: [Auth]
+      summary: Altera a própria senha (revoga outras sessões)
+      description: |
+        Exige access token e senha atual. Nova senha: 12–72 caracteres,
+        diferente da atual, com confirmação. Todas as sessões de refresh do
+        usuário são revogadas e uma sessão nova é emitida só para este
+        navegador (novo cookie). Audita `senha_alterada` sem segredos.
+        Tentativas com senha atual errada têm limite por usuário.
+      operationId: changePassword
       security:
         - bearerAuth: []
       x-papeis: [medico, paciente]
@@ -147,15 +197,41 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refreshToken]
+              required: [senhaAtual, novaSenha, confirmacaoNovaSenha]
               properties:
-                refreshToken:
-                  type: string
+                senhaAtual: { type: string, format: password }
+                novaSenha: { type: string, format: password, minLength: 12, maxLength: 72 }
+                confirmacaoNovaSenha: { type: string, format: password }
       responses:
-        '204':
-          description: Sessão encerrada. Audita `logout`.
-        '401':
-          $ref: '#/components/responses/NaoAutenticado'
+        '200':
+          description: Senha alterada; novo access token e cookie de refresh.
+          headers:
+            Set-Cookie:
+              description: Novo cookie de refresh (única sessão restante).
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403':
+          description: Origem não permitida (CSRF).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '422':
+          description: Senha atual inválida, confirmação divergente ou nova senha igual à atual.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '429':
+          description: Muitas tentativas com senha atual inválida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
   /invites:
     post:
       tags: [Convites]
@@ -1810,7 +1886,7 @@ components:
       description: |
         JWT curto (15 minutos). O payload carrega `sub` (user id),
         `papel` (medico | paciente) e, para paciente, `patientId`.
-        O refresh token renova o par via POST /auth/refresh.
+        A renovação usa o cookie HttpOnly de refresh via POST /auth/refresh.
   parameters:
     InviteId:
       name: inviteId
@@ -1908,14 +1984,11 @@ components:
                     type: string
     TokenPair:
       type: object
-      required: [accessToken, refreshToken, tokenType, expiraEm, usuario]
+      required: [accessToken, tokenType, expiraEm, usuario]
       properties:
         accessToken:
           type: string
           description: JWT curto (15 minutos).
-        refreshToken:
-          type: string
-          description: Token opaco para renovação (30 dias). Rotaciona a cada uso.
         tokenType:
           type: string
           example: Bearer

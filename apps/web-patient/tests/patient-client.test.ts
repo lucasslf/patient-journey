@@ -39,7 +39,6 @@ function jsonResponse(body: unknown, status = 200): Response {
 function tokens(role: "paciente" | "medico" = "paciente", suffix = "1"): TokenResponse {
   return {
     accessToken: `access-${suffix}`,
-    refreshToken: `refresh-${suffix}`,
     tokenType: "Bearer",
     expiraEm: new Date(Date.now() + 15 * 60_000).toISOString(),
     usuario: { id: "user-1", papel: role, nome: "Maria", patientId: "patient-1" },
@@ -58,17 +57,79 @@ test("parseApiError preserves field details", () => {
   assert.deepEqual(error.details, [{ campo: "email", mensagem: "E-mail inválido." }]);
 });
 
-test("login stores only refresh token and minimal user summary", async () => {
+test("login keeps access token in memory and stores nothing", async () => {
   const storage = new MemoryStorage();
+  storage.setItem("oncotimeline.patient.session.v1", "legacy-refresh-secret");
   const client = new PatientApiClient({
     storage,
     fetchFn: async () => jsonResponse(tokens()),
   });
+  // Legacy sessionStorage entry is purged on startup.
+  assert.equal(storage.values.size, 0);
   await client.login("maria@example.com", "secret-password");
-  const stored = [...storage.values.values()].join("\n");
-  assert.match(stored, /refresh-1/);
-  assert.doesNotMatch(stored, /access-1/);
+  assert.equal(storage.values.size, 0);
   assert.equal(client.currentUser?.papel, "paciente");
+});
+
+test("refresh uses cookie endpoint with session-app header and no body", async () => {
+  const seen: Array<{ url: string; init?: RequestInit }> = [];
+  const client = new PatientApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (input, init) => {
+      seen.push({ url: String(input), init });
+      return jsonResponse(tokens());
+    },
+  });
+  await client.refreshSession();
+  assert.equal(seen[0].url, "/api/auth/refresh");
+  assert.equal(seen[0].init?.body, undefined);
+  assert.equal(
+    new Headers(seen[0].init?.headers).get("X-Session-App"),
+    "paciente",
+  );
+  assert.equal(seen[0].init?.credentials, "same-origin");
+});
+
+test("logout posts to cookie endpoint without a token body", async () => {
+  const seen: Array<{ url: string; init?: RequestInit }> = [];
+  const client = new PatientApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (input, init) => {
+      seen.push({ url: String(input), init });
+      return String(input).endsWith("/auth/login")
+        ? jsonResponse(tokens())
+        : new Response(null, { status: 204 });
+    },
+  });
+  await client.login("maria@example.com", "secret-password");
+  await client.logout();
+  const logout = seen.at(-1);
+  assert.equal(logout?.url, "/api/auth/logout");
+  assert.equal(logout?.init?.body, undefined);
+  assert.equal(new Headers(logout?.init?.headers).get("X-Session-App"), "paciente");
+  assert.equal(client.currentUser, null);
+});
+
+test("changePassword sends current/new/confirmation and adopts fresh session", async () => {
+  const seen: Array<{ url: string; body: string | null }> = [];
+  const client = new PatientApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (input, init) => {
+      seen.push({
+        url: String(input),
+        body: typeof init?.body === "string" ? init.body : null,
+      });
+      return jsonResponse(tokens("paciente", "fresh"));
+    },
+  });
+  await client.login("maria@example.com", "secret-password");
+  await client.changePassword("secret-password", "nova-senha-forte-456", "nova-senha-forte-456");
+  assert.equal(seen.at(-1)?.url, "/api/auth/password");
+  assert.deepEqual(JSON.parse(seen.at(-1)?.body ?? "{}"), {
+    senhaAtual: "secret-password",
+    novaSenha: "nova-senha-forte-456",
+    confirmacaoNovaSenha: "nova-senha-forte-456",
+  });
 });
 
 test("doctor login is rejected, revoked, and not stored", async () => {
@@ -133,7 +194,7 @@ test("authenticated 401 rotates once and retries once", async () => {
   assert.equal(calls.filter((call) => call.includes("/documents?")).length, 2);
 });
 
-test("refresh failure clears stored session", async () => {
+test("refresh failure clears in-memory session", async () => {
   const storage = new MemoryStorage();
   const client = new PatientApiClient({
     storage,
@@ -402,6 +463,7 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
         return jsonResponse({ ...status, consentActive: false });
       }
       if (url.endsWith("/me/consentimento")) return jsonResponse(status);
+      if (url.endsWith("/auth/logout")) return new Response(null, { status: 204 });
       if (url.endsWith("/me/conta")) {
         return jsonResponse({
           deletionRequestedAt: "2026-12-08T12:00:00Z",
@@ -418,7 +480,6 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
   await client.reconsent({ versao: "2026-12-08-v2", texto: "termo", hash: "hash-v2" });
   await client.deleteAccount("secret-password", "EXCLUIR MINHA CONTA");
   assert.equal(client.currentUser, null);
-  assert.equal(client.hasStoredSession, false);
   assert.deepEqual(
     calls.slice(1).map((call) => `${call.method} ${call.url}`),
     [
@@ -427,10 +488,11 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
       "POST /api/me/revogar-consentimento",
       "POST /api/me/consentimento",
       "DELETE /api/me/conta",
+      "POST /api/auth/logout",
     ],
   );
   assert.equal(
-    calls.at(-2)?.body,
+    calls.at(-3)?.body,
     JSON.stringify({ versaoTermo: "2026-12-08-v2", textoHash: "hash-v2", aceito: true }),
   );
 });

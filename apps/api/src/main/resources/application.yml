@@ -31,6 +31,16 @@ app:
     secret: ${JWT_SECRET:}
     access-token-validity-minutes: 15
     refresh-token-validity-days: 30
+  auth:
+    # Refresh token lives only in an HttpOnly SameSite=Strict cookie.
+    # Deployed environments keep Secure=true (Terraform sets it); local
+    # HTTP development must explicitly set AUTH_COOKIE_SECURE=false.
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    # Exact browser origins allowed on cookie-authenticated auth endpoints
+    # (CSRF guard), comma-separated, no wildcard. Empty fails closed;
+    # Terraform injects the staging CloudFront origin. Local example:
+    # AUTH_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+    allowed-origins: ${AUTH_ALLOWED_ORIGINS:}
   invites:
     # Validade do convite e limite de vagas (PRD RF-01: 5 por médico).
     expiry-days: 30

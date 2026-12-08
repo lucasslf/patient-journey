@@ -94,3 +94,9 @@ variable "extraction_queue_url" {
 variable "extraction_queue_arn" {
   type = string
 }
+
+variable "auth_allowed_origins" {
+  description = "Exact browser origins allowed on cookie-authenticated auth endpoints (CSRF guard). Empty fails closed."
+  type        = list(string)
+  default     = []
+}

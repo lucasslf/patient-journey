@@ -52,6 +52,9 @@ module "ecs" {
   documents_bucket_name = module.s3.documents_bucket_name
   reports_bucket_arn    = module.s3.reports_bucket_arn
   reports_bucket_name   = module.s3.reports_bucket_name
+  # Same exact browser origins as documents CORS: staging CloudFront today,
+  # real domain before production promotion.
+  auth_allowed_origins  = var.documents_cors_allowed_origins
   extraction_queue_url  = module.sqs_lambda.queue_url
   extraction_queue_arn  = module.sqs_lambda.queue_arn
 }

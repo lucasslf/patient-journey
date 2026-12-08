@@ -18,9 +18,10 @@ pacientes" ou "todos os médicos".
 
 | Endpoint | Papéis | Regra |
 |---|---|---|
-| `POST /auth/login` | público | Credenciais válidas; conta inativa → 401 |
-| `POST /auth/refresh` | público (com refresh token) | Token válido e não revogado; rotaciona |
-| `POST /auth/logout` | autenticado | Revoga o refresh token da sessão |
+| `POST /auth/login` | público | Credenciais válidas; conta inativa → 401; origem exata da allowlist (CSRF); refresh só em cookie HttpOnly por papel |
+| `POST /auth/refresh` | público (cookie de refresh) | Cookie do papel em `X-Session-App` válido e não revogado; rotaciona; origem exata (CSRF) |
+| `POST /auth/logout` | público (cookie de refresh) | Idempotente; revoga o refresh do cookie e limpa o cookie; origem exata (CSRF) |
+| `POST /auth/password` | `medico`, `paciente` | Senha atual + nova 12–72 com confirmação; revoga todas as sessões e emite uma nova só para este navegador; limite de tentativas |
 | `POST /invites` | `medico` | Cria na conta do médico autenticado; 5 vagas → 409 |
 | `GET /invites` | `medico` | Só os convites do médico autenticado |
 | `GET /invites/{id}` | `medico` | 403 se o convite é de outro médico |
