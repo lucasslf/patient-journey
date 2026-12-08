@@ -15,4 +15,15 @@ const index = readFileSync(indexPath, "utf8");
 if (!index.includes("/pt-BR.html")) {
   throw new Error("out/index.html does not redirect to /pt-BR.html");
 }
+for (const route of [
+  "pt-BR/login.html",
+  "pt-BR/cadastro.html",
+  "pt-BR/biblioteca.html",
+  "pt-BR/documentos/novo.html",
+  "pt-BR/documentos/detalhe.html",
+]) {
+  if (!existsSync(join(outDir, route))) {
+    throw new Error(`Static export is missing out/${route}`);
+  }
+}
 console.log("Static export root check passed: out/index.html -> /pt-BR.html");

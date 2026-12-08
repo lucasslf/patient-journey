@@ -1,30 +1,385 @@
-/* Estilos mínimos do shell (Fase 0). O desenho visual definitivo entra
-   com as telas, nas fases seguintes. */
-
 :root {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #1a1a1a;
-  background: #ffffff;
+  color: #17202a;
+  background: #f4f7f5;
+  --accent: #146356;
+  --accent-dark: #0d4a40;
+  --border: #d6dfda;
+  --muted: #5b6b62;
+  --danger: #9b2226;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
-main {
-  max-width: 720px;
+a {
+  color: var(--accent-dark);
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+.consent-text:focus-visible {
+  outline: 3px solid #7fb8aa;
+  outline-offset: 2px;
+}
+
+.app-header {
+  background: #ffffff;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header,
+.app-nav,
+.page {
+  width: min(960px, 100%);
   margin: 0 auto;
-  padding: 1.5rem 1rem 4rem;
+  padding: 1rem;
 }
 
-nav a {
-  margin-right: 1rem;
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
 }
 
-.aviso {
-  border: 1px solid #d9a400;
-  background: #fff8e1;
-  padding: 0.75rem 1rem;
-  border-radius: 6px;
+.brand {
+  color: #17202a;
+  font-size: 1.2rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.app-nav {
+  padding-block: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.app-nav a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.page {
+  padding-top: 1.5rem;
+  padding-bottom: 4rem;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.25rem;
+  box-shadow: 0 8px 24px rgb(20 60 50 / 6%);
+  margin-bottom: 1rem;
+}
+
+.narrow-card {
+  max-width: 520px;
+  margin-inline: auto;
+}
+
+.hero h1 {
+  margin-top: 0;
+}
+
+h1 {
+  line-height: 1.2;
+}
+
+.muted,
+.field small {
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 0.55rem 1rem;
+  background: #ffffff;
+  color: var(--accent-dark);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.button-primary:hover {
+  background: var(--accent-dark);
+}
+
+.button-ghost {
+  border-color: transparent;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+}
+
+.field label,
+legend {
+  font-weight: 650;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #aebdb4;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+}
+
+.form-grid {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.notice {
+  border: 1px solid #c9d8d1;
+  background: #eef6f2;
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+}
+
+.notice-error {
+  border-color: #efb7b7;
+  background: #fff1f1;
+  color: var(--danger);
+}
+
+.notice-success {
+  border-color: #9ac7ad;
+  background: #ecf8ef;
+}
+
+.consent {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.consent-text {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  background: #fbfcfb;
+}
+
+.checkbox-field {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  margin-top: 1rem;
+}
+
+.checkbox-field input {
+  width: 1.25rem;
+  min-height: 1.25rem;
+  margin-top: 0.2rem;
+}
+
+.stats {
+  display: grid;
+  gap: 1rem;
+}
+
+.stat {
+  color: inherit;
+  text-decoration: none;
+}
+
+.stat strong {
+  display: block;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.filter-form {
+  border-block: 1px solid var(--border);
+  padding-top: 1rem;
+  margin-bottom: 1rem;
+}
+
+.document-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.document-card {
+  display: grid;
+  gap: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.document-card:hover {
+  border-color: var(--accent);
+}
+
+.document-title {
+  font-weight: 750;
+}
+
+.document-meta {
+  color: var(--muted);
+}
+
+.status {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  background: #e7efeb;
+  color: var(--accent-dark);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.status-extracted {
+  background: #fff3cd;
+  color: #6b4e00;
+}
+
+.status-confirmed {
+  background: #dff3e4;
+  color: #14532d;
+}
+
+.status-failed,
+.status-upload_expired {
+  background: #ffe1e1;
+  color: var(--danger);
+}
+
+.empty-state {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.details {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.details dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.editable-row {
+  display: grid;
+  gap: 0.5rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.lab-row {
+  background: #fbfcfb;
+}
+
+.form-actions {
+  margin-top: 1.5rem;
+}
+
+progress {
+  width: 100%;
+  height: 1rem;
+}
+
+@media (min-width: 720px) {
+  .card {
+    padding: 1.75rem;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .field-wide {
+    grid-column: 1 / -1;
+  }
+
+  .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .editable-row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

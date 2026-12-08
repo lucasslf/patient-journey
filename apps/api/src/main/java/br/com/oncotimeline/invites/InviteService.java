@@ -121,7 +121,7 @@ public class InviteService {
   private String linkPara(InviteToken invite) {
     String base = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1)
         : publicUrl;
-    return base + "/cadastro?token=" + invite.getTokenPlaintextTransient();
+    return base + "/pt-BR/cadastro.html?token=" + invite.getTokenPlaintextTransient();
   }
 
   private long vagasOcupadas(UUID doctorId) {

@@ -2,31 +2,42 @@
 
 PWA em Next.js + TypeScript, export estático, em pt-BR. Servido pelo
 CloudFront a partir do S3 (sem servidor); em desenvolvimento, em
-http://localhost:3000/pt-BR.
+http://localhost:3000/pt-BR. A API é chamada na mesma origem, em `/api`.
 
-## Estado (Fase 0 — shell)
+## Estado (Fase 1, fatia 3 — paciente de ponta a ponta)
 
-Rotas, i18n (next-intl), manifesto PWA e service worker mínimo existem;
-**nenhuma tela está pronta**, porque todas dependem da API (linguagem ainda
-a decidir). As páginas são shells com o texto em pt-BR e o aviso de que
-aguardam a API:
+Implementado contra a API real:
 
-- `/` — início (PRD §8, tela 1)
-- `/cadastro` — cadastro via convite + consentimento LGPD (Fase 0, US-02/US-03)
-- `/documentos/novo` — adicionar documento (Fase 1)
-- `/eventos/novo` — adicionar evento manual (Fase 2)
-- `/timeline` — linha do tempo (Fase 2)
-- `/jornada` — mapa da jornada (Fase 2)
-- `/biblioteca` — biblioteca de documentos (Fase 1)
+- `/pt-BR.html` — início autenticado, com contagens de documentos
+- `/pt-BR/login.html` — entrada (somente contas de paciente)
+- `/pt-BR/cadastro.html?token=...` — cadastro via convite de uso único,
+  com o termo de consentimento LGPD vigente exibido e aceito explicitamente
+- `/pt-BR/documentos/novo.html` — envio de PDF/JPG/PNG/WebP (até 25 MiB)
+  direto ao S3 por URL pré-assinada, com progresso e retomada de envio
+  pendente
+- `/pt-BR/biblioteca.html` — busca, filtros por categoria/situação e
+  paginação
+- `/pt-BR/documentos/detalhe.html?id=...` — metadados, download do
+  original por URL curta, acompanhamento da leitura e conferência/correção
+  dos dados objetivos e laboratoriais (validação leve)
+
+Ainda não implementado (Fase 2, sem dados falsos): linha do tempo
+(`/pt-BR/timeline.html`), mapa da jornada (`/pt-BR/jornada.html`) e
+eventos manuais (`/pt-BR/eventos/novo.html`).
+
+Sessão: access token só em memória; refresh token rotativo em
+`sessionStorage`, limpo no logout/falha de refresh. Ver o trade-off em
+`docs/decisions.md` (fatia 3).
 
 ## Desenvolvimento
 
 ```bash
-npm install
+npm ci
+npm test
 npm run dev        # http://localhost:3000/pt-BR
 npm run typecheck
 npm run lint
-npm run build      # gera ./out (export estático)
+npm run build      # gera ./out (export estático) e confere as rotas
 ```
 
 ## Deploy
@@ -34,4 +45,4 @@ npm run build      # gera ./out (export estático)
 O CI publica o conteúdo de `./out` no bucket do PWA (módulo S3) e invalida
 o CloudFront. Antes do piloto, gerar os ícones PNG 192×192 e 512×512 para o
 prompt de instalação (hoje só há um SVG provisório) e definir a estratégia
-de cache offline do service worker (Fase 1).
+de cache offline do service worker.

@@ -32,6 +32,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
       - run: npm ci
+      - run: npm test --if-present
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
@@ -149,11 +150,11 @@ jobs:
           mvn -B -ntp -pl api flyway:validate \
             -Dflyway.url=jdbc:postgresql://localhost:5432/oncotimeline_test \
             -Dflyway.user=postgres -Dflyway.password=postgres
-      - name: smoke test — sobe o jar e chama /health
+      - name: smoke test — sobe o jar e chama /api/health
         # O `mvn verify` testa fatias (unit + @DataJpaTest), mas não prova
         # que a aplicação sobe inteira — um erro de fiação do Spring ou
         # uma propriedade com o nome errado (o Boot 4 ignora as antigas
-        # em silêncio) só aparece no boot. O /health é público e não
+        # em silêncio) só aparece no boot. O /api/health é público e não
         # toca em banco; o Flyway roda no startup contra o banco de teste.
         env:
           DB_HOST: localhost
@@ -168,13 +169,13 @@ jobs:
           nohup java -jar "$JAR" > /tmp/api-smoke.log 2>&1 &
           echo $! > /tmp/api-smoke.pid
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8080/health | grep -q '"status"'; then
-              echo "API respondeu /health"
+            if curl -fsS http://localhost:8080/api/health | grep -q '"status"'; then
+              echo "API respondeu /api/health"
               exit 0
             fi
             sleep 2
           done
-          echo "API não respondeu /health em 60s"
+          echo "API não respondeu /api/health em 60s"
           cat /tmp/api-smoke.log
           exit 1
       - name: para a API do smoke test

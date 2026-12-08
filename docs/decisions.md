@@ -100,3 +100,37 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   - Idempotência: lease de claim no documento (migração V4);
     `EXTRACTED`/`CONFIRMED` nunca reprocessam; `FAILED` é o caminho de
     reprocesso manual (redrive da DLQ).
+
+## Fase 1, fatia 3 — PWA do paciente de ponta a ponta (2026-12-07)
+
+- O paciente agora consegue: abrir o convite, ler o termo LGPD vigente e
+  criar a conta; entrar; enviar PDF/JPG/PNG/WebP (até 25 MiB) direto ao S3
+  por URL pré-assinada com progresso; acompanhar a leitura; conferir e
+  corrigir título/categoria/data, dados objetivos e resultados
+  laboratoriais; confirmar a extração no modelo leve; buscar/filtrar a
+  biblioteca e baixar o original por URL curta. Linha do tempo, mapa da
+  jornada e eventos manuais continuam Fase 2, sem dados falsos.
+- **Roteamento `/api` corrigido:** CloudFront e ALB sempre encaminharam
+  `/api/*` sem reescrever, mas os controllers Spring estavam mapeados sem
+  o prefixo — em staging, `/api/health`, o termo de consentimento e a
+  validação de convite respondiam 401. A API agora usa
+  `server.servlet.context-path: /api`; health check do ALB e smoke test do
+  CI apontam para `/api/health`. O link de convite também apontava para
+  `/cadastro`, rota inexistente no export estático; agora é
+  `/pt-BR/cadastro.html?token=...`, e o detalhe do documento usa
+  `/pt-BR/documentos/detalhe.html?id=...`. O OpenAPI foi alinhado à
+  serialização real (camelCase dos DTOs Java).
+- **Tokens no PWA estático (trade-off explícito):** sem servidor próprio,
+  não há sessão em cookie HttpOnly sem redesenhar a autenticação (BFF).
+  O access token curto fica só em memória; o refresh token rotativo e um
+  resumo mínimo do usuário ficam em `sessionStorage` (escopo da aba/sessão
+  do PWA), limpos no logout e em falha de refresh. Conta de médico é
+  recusada no app do paciente e o refresh recém-emitido é revogado.
+  Risco residual: um XSS futuro poderia ler o refresh token da sessão —
+  mitigado por nunca renderizar HTML de consentimento/dados objetivos,
+  mas a solução estrutural (cookie HttpOnly via BFF) fica como decisão
+  pré-piloto, não desta fatia.
+- **Nós que continuam abertos:** limpeza de uploads pendentes/expirados;
+  apertar o CORS do bucket de documentos quando o domínio existir (hoje
+  `*`); ícones PNG e estratégia offline do service worker; UI do médico,
+  timeline, alertas (selo) e relatório nas fases seguintes.

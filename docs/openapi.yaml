@@ -6,12 +6,12 @@ info:
 
     **Escopo desta especificação: Fase 0 (Épico 1) + Fase 1, fatia 1
     (fundação de documentos do Épico 2).** Autenticação, convites,
-    cadastro, consentimento LGPD e APIs de documentos. Timeline, alertas,
-    relatório e worker de extração chegam nas fatias/fases seguintes.
+    cadastro, consentimento LGPD e APIs de documentos. Worker de extração entregue na fatia 2 e PWA do paciente na fatia 3;
+    timeline, alertas e relatório chegam nas fases seguintes.
 
     **Regras transversais (valem para todos os endpoints, presentes e futuros):**
     - RBAC no servidor, por endpoint. Paciente só acessa o próprio
-      `patient_id`; médico só os pacientes vinculados a ele. Não existe
+      `patientId`; médico só os pacientes vinculados a ele. Não existe
       papel de admin no MVP.
     - **Cegueira do paciente é regra de serialização, não de UI:**
       interpretação, conclusão extraída, insight, alerta, comentário médico
@@ -33,9 +33,9 @@ info:
 servers:
   # ATENÇÃO: domínios placeholder. O domínio real é uma decisão do usuário
   # (ver docs/deploy.md) — trocar aqui antes do primeiro deploy.
-  - url: https://api-staging.oncotimeline.local
+  - url: https://staging.oncotimeline.local/api
     description: Staging (sa-east-1)
-  - url: https://api.oncotimeline.local
+  - url: https://app.oncotimeline.local/api
     description: Produção — piloto (sa-east-1)
 tags:
   - name: Auth
@@ -105,9 +105,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
+              required: [refreshToken]
               properties:
-                refresh_token:
+                refreshToken:
                   type: string
                   description: Refresh token recebido no login ou no refresh anterior.
       responses:
@@ -139,9 +139,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
+              required: [refreshToken]
               properties:
-                refresh_token:
+                refreshToken:
                   type: string
       responses:
         '204':
@@ -156,7 +156,7 @@ paths:
         Médico gera um link individualizado para uma vaga de paciente
         (US-01, RF-01). O link com o token em claro é devolvido **uma
         única vez** nesta resposta — a API não o mostra novamente.
-        Convites expiram em 30 dias (padrão; ver `expira_em`).
+        Convites expiram em 30 dias (padrão; ver `expiraEm`).
         Audita `convite.criado`.
       operationId: criarConvite
       security:
@@ -328,15 +328,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [valido, medico_nome, expira_em]
+                required: [valido, medicoNome, expiraEm]
                 properties:
                   valido:
                     type: boolean
                     example: true
-                  medico_nome:
+                  medicoNome:
                     type: string
                     example: Dra. Emilia Carol
-                  expira_em:
+                  expiraEm:
                     type: string
                     format: date-time
         '410':
@@ -352,8 +352,8 @@ paths:
       tags: [Termos]
       summary: Termo de consentimento vigente (público)
       description: |
-        A tela de cadastro exibe este texto e envia `versao_termo` e
-        `texto_hash` de volta no POST /cadastro. O hash permite provar
+        A tela de cadastro exibe este texto e envia `versaoTermo` e
+        `textoHash` de volta no POST /cadastro. O hash permite provar
         depois exatamente qual texto o paciente aceitou.
       operationId: termoAtual
       responses:
@@ -389,7 +389,7 @@ paths:
         Audita `convite.aceito` e `consentimento.concedido`.
         O consentimento é um termo separado e específico (LGPD art. 11, I),
         não um "aceito os termos" genérico: `aceito` deve ser `true` e
-        `texto_hash` deve ser igual ao hash do termo vigente.
+        `textoHash` deve ser igual ao hash do termo vigente.
       operationId: cadastrarPaciente
       parameters:
         - name: token
@@ -430,12 +430,12 @@ paths:
                         example: Dra. Emilia Carol
                   consentimento:
                     type: object
-                    required: [versao_termo, concedido_em]
+                    required: [versaoTermo, concedidoEm]
                     properties:
-                      versao_termo:
+                      versaoTermo:
                         type: string
                         example: "2026-11-30-v1"
-                      concedido_em:
+                      concedidoEm:
                         type: string
                         format: date-time
         '400':
@@ -921,7 +921,7 @@ components:
       bearerFormat: JWT
       description: |
         JWT curto (15 minutos). O payload carrega `sub` (user id),
-        `papel` (medico | paciente) e, para paciente, `patient_id`.
+        `papel` (medico | paciente) e, para paciente, `patientId`.
         O refresh token renova o par via POST /auth/refresh.
   parameters:
     InviteId:
@@ -983,7 +983,7 @@ components:
           schema:
             $ref: '#/components/schemas/Erro'
           example:
-            erro: { codigo: dados_invalidos, mensagem: "Verifique os campos informados.", detalhes: [{ campo: data_nascimento, mensagem: "Data inválida." }] }
+            erro: { codigo: dados_invalidos, mensagem: "Verifique os campos informados.", detalhes: [{ campo: dataNascimento, mensagem: "Data inválida." }] }
   schemas:
     Erro:
       type: object
@@ -1012,18 +1012,18 @@ components:
                     type: string
     TokenPair:
       type: object
-      required: [access_token, refresh_token, token_type, expira_em, usuario]
+      required: [accessToken, refreshToken, tokenType, expiraEm, usuario]
       properties:
-        access_token:
+        accessToken:
           type: string
           description: JWT curto (15 minutos).
-        refresh_token:
+        refreshToken:
           type: string
           description: Token opaco para renovação (30 dias). Rotaciona a cada uso.
-        token_type:
+        tokenType:
           type: string
           example: Bearer
-        expira_em:
+        expiraEm:
           type: string
           format: date-time
         usuario:
@@ -1038,13 +1038,13 @@ components:
               enum: [medico, paciente]
             nome:
               type: string
-            patient_id:
+            patientId:
               type: string
               format: uuid
               description: Presente apenas quando papel = paciente.
     Convite:
       type: object
-      required: [id, status, expira_em, criado_em]
+      required: [id, status, expiraEm, criadoEm]
       properties:
         id:
           type: string
@@ -1052,22 +1052,22 @@ components:
         status:
           type: string
           enum: [pendente, aceito, revogado, expirado]
-        paciente_nome:
+        pacienteNome:
           type: string
           description: Nome do paciente, quando o convite já foi aceito.
           nullable: true
-        expira_em:
+        expiraEm:
           type: string
           format: date-time
-        revogado_em:
-          type: string
-          format: date-time
-          nullable: true
-        usado_em:
+        revogadoEm:
           type: string
           format: date-time
           nullable: true
-        criado_em:
+        usadoEm:
+          type: string
+          format: date-time
+          nullable: true
+        criadoEm:
           type: string
           format: date-time
     ConviteCriado:
@@ -1082,17 +1082,17 @@ components:
                 Link completo com o token em claro. Devolvido **uma única
                 vez**; a API não o mostra novamente. Entregar ao paciente
                 pelo canal combinado com o médico.
-              example: https://app.oncotimeline.local/cadastro?token=EXEMPLO-DE-TOKEN
+              example: https://app.oncotimeline.local/pt-BR/cadastro.html?token=EXEMPLO-DE-TOKEN
     PacienteCadastro:
       type: object
       description: Campos do cadastro (PRD RF-03). Obrigatórios salvo indicação.
-      required: [nome, data_nascimento, sexo, telefone, email, cidade, senha, consentimento]
+      required: [nome, dataNascimento, sexo, telefone, email, cidade, senha, consentimento]
       properties:
         nome:
           type: string
           minLength: 2
           example: Maria Silva
-        data_nascimento:
+        dataNascimento:
           type: string
           format: date
           example: "1978-04-12"
@@ -1109,14 +1109,14 @@ components:
         cidade:
           type: string
           example: Salvador
-        diagnostico_informado:
+        diagnosticoInformado:
           type: string
           nullable: true
           description: Diagnóstico informado pelo paciente, se souber (RF-03).
-        medico_assistente:
+        medicoAssistente:
           type: string
           nullable: true
-        servico_referencia:
+        servicoReferencia:
           type: string
           nullable: true
         senha:
@@ -1125,12 +1125,12 @@ components:
           minLength: 8
         consentimento:
           type: object
-          required: [versao_termo, texto_hash, aceito]
+          required: [versaoTermo, textoHash, aceito]
           properties:
-            versao_termo:
+            versaoTermo:
               type: string
               example: "2026-11-30-v1"
-            texto_hash:
+            textoHash:
               type: string
               description: SHA-256 hex do texto exibido ao paciente (deve ser o do termo vigente).
             aceito:
@@ -1138,7 +1138,7 @@ components:
               description: Deve ser true. false retorna 400.
     MedicoPerfil:
       type: object
-      required: [id, papel, nome, crm, crm_uf, email]
+      required: [id, papel, nome, crm, crmUf, email]
       properties:
         id:
           type: string
@@ -1151,7 +1151,7 @@ components:
         crm:
           type: string
           example: "123456"
-        crm_uf:
+        crmUf:
           type: string
           example: BA
         email:
@@ -1159,7 +1159,7 @@ components:
           format: email
     PacientePerfil:
       type: object
-      required: [id, papel, nome, data_nascimento, cidade, medico]
+      required: [id, papel, nome, dataNascimento, cidade, medico]
       description: |
         Perfil do paciente. Não contém nenhum campo de interpretação,
         alerta, insight ou relatório — esses campos não existem para
@@ -1173,7 +1173,7 @@ components:
           example: paciente
         nome:
           type: string
-        data_nascimento:
+        dataNascimento:
           type: string
           format: date
         sexo:
@@ -1186,13 +1186,13 @@ components:
           format: email
         cidade:
           type: string
-        diagnostico_informado:
+        diagnosticoInformado:
           type: string
           nullable: true
-        medico_assistente:
+        medicoAssistente:
           type: string
           nullable: true
-        servico_referencia:
+        servicoReferencia:
           type: string
           nullable: true
         medico:
