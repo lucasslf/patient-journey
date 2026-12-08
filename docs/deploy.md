@@ -99,8 +99,17 @@ os revisores — sem isso, o job fica parado aguardando aprovação).
   `AUTH_ALLOWED_ORIGINS` na API (allowlist de Origin nos endpoints de auth)
   e `AUTH_COOKIE_SECURE=true` é fixo no ECS. Produção sem origem configurada
   falha fechado no login/refresh — definir a origem real junto com o domínio
-  antes de promover. CloudFront encaminha `Origin`/`Referer` e cookies em
-  `/api/*`. Desenvolvimento local HTTP exige explicitamente
+  antes de promover. Em `/api/*` o CloudFront usa CachingDisabled +
+  origin request policy (`allViewerAndWhitelistCloudFront`): encaminha
+  todos os headers do viewer (`Authorization`, `Origin`/`Referer`,
+  `X-Session-App`, ...), cookies e query, e adiciona
+  `CloudFront-Viewer-Address` para o balde de IP hasheado do limitador de
+  auth. Header `CloudFront-*` **não** pode ir no `forwarded_values`
+  legado — a AWS rejeita no apply (staging caiu em 2026-12-08: o apply
+  destruiu os serviços ECS antes de o CloudFront rejeitar a atualização,
+  e os jobs que recriam os serviços foram pulados). O CI barra isso com
+  `infra/terraform/scripts/check-cloudfront-forwarded-headers.py`.
+  Desenvolvimento local HTTP exige explicitamente
   `AUTH_COOKIE_SECURE=false` + origens locais (ver `apps/api/README.md`).
 - **Onboarding de médicos:** seguir `docs/doctor-onboarding.md`. Não criar
   contas de produção nem aprovar deploy de produção até os médicos verem o

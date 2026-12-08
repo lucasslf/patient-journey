@@ -17,6 +17,41 @@ resource "aws_cloudfront_origin_access_control" "pwa" {
   signing_protocol                  = "sigv4"
 }
 
+locals {
+  # AWS managed cache policy "CachingDisabled" (TTL 0/0/0, nothing in the
+  # cache key). Referenced by ID so plan/apply needs no extra lookup.
+  caching_disabled_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+}
+
+# /api/* origin request policy. CloudFront-Viewer-Address is a header
+# CloudFront itself adds; AWS rejects it in the legacy forwarded_values
+# header whitelist (staging deploy failed 2026-12-08 with
+# InvalidArgument after ECS services had already been destroyed by the
+# same apply). It is only accepted via an origin request policy with
+# header_behavior = allViewerAndWhitelistCloudFront, which forwards all
+# viewer headers (Authorization, Origin, Referer, X-Session-App, ...)
+# plus the whitelisted CloudFront header. Cookies and query strings all
+# forward, matching the previous legacy behavior.
+resource "aws_cloudfront_origin_request_policy" "api" {
+  name    = "${var.project}-${var.environment}-api"
+  comment = "API: all viewer headers/cookies/query + CloudFront-Viewer-Address for the hashed auth-limiter IP bucket."
+
+  headers_config {
+    header_behavior = "allViewerAndWhitelistCloudFront"
+    headers {
+      items = ["CloudFront-Viewer-Address"]
+    }
+  }
+
+  cookies_config {
+    cookie_behavior = "all"
+  }
+
+  query_strings_config {
+    query_string_behavior = "all"
+  }
+}
+
 resource "aws_cloudfront_response_headers_policy" "hsts" {
   name = "${var.project}-${var.environment}-hsts"
 
@@ -77,15 +112,11 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
 
-    forwarded_values {
-      query_string = true
-      headers      = ["Authorization", "Host", "Origin", "Referer", "CloudFront-Viewer-Address"]
-      cookies { forward = "all" }
-    }
-
-    min_ttl     = 0
-    default_ttl = 0
-    max_ttl     = 0
+    # No cache (managed CachingDisabled) + origin request policy above.
+    # Do NOT reintroduce forwarded_values here: CloudFront-* headers are
+    # rejected there by AWS (see policy comment).
+    cache_policy_id          = local.caching_disabled_policy_id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.api.id
 
     response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
   }
