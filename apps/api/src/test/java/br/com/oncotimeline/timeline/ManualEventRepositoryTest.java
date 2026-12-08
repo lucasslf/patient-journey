@@ -78,7 +78,7 @@ class ManualEventRepositoryTest {
   }
 
   @Test
-  void migrationRejectsBlankTitleAndUnpairedDoctorComplement() {
+  void migrationRejectsBlankTitle() {
     Patient patient = createPatient("dra.eventconstraints@teste.br",
         "patient.eventconstraints@teste.br");
     ManualEvent blankTitle = event(patient, ManualEventType.PROCEDURE,
@@ -86,7 +86,12 @@ class ManualEventRepositoryTest {
     blankTitle.setTitle("   ");
     assertThrows(DataIntegrityViolationException.class,
         () -> manualEventRepository.saveAndFlush(blankTitle));
+  }
 
+  @Test
+  void migrationRejectsUnpairedDoctorComplement() {
+    Patient patient = createPatient("dra.complementconstraints@teste.br",
+        "patient.complementconstraints@teste.br");
     ManualEvent unpaired = event(patient, ManualEventType.CHEMOTHERAPY,
         LocalDate.of(2026, 5, 1));
     unpaired.setDoctorComplement("Ciclo 1");
