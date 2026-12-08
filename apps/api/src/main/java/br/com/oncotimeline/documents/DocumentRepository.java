@@ -131,7 +131,7 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
              or (:hasTreatmentEventTypes = true and exists (
                   select e.id from ManualEvent e
                   where e.patient.id = p.id
-                    and cast(e.eventType as string) in :treatmentEventTypes)))
+                    and cast(e.eventType as string) in (:treatmentEventTypes))))
       order by d.documentDate desc nulls last, d.createdAt desc, d.id asc
       """)
   Page<Document> searchForDoctor(

@@ -75,7 +75,7 @@ public interface ManualEventRepository extends JpaRepository<ManualEvent, UUID> 
              or lower(coalesce(p.tratamentoAtual, ''))
                   like lower(concat('%', :query, '%')) escape '\\'
              or (:hasTreatmentEventTypes = true
-                 and cast(e.eventType as string) in :treatmentEventTypes))
+                 and cast(e.eventType as string) in (:treatmentEventTypes)))
       order by e.eventDate desc, e.createdAt desc, e.id asc
       """)
   Page<ManualEvent> searchForDoctor(

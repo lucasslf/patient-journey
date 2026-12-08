@@ -18,14 +18,14 @@ echo "== flags nascem falsas e podem ser marcadas pelo médico =="
 $PSQL <<'SQL'
 DO $$
 DECLARE
-  relevant boolean;
-  include_in_report boolean;
+  relevant_value boolean;
+  include_value boolean;
 BEGIN
   SELECT doctor_relevant, include_in_report
-    INTO relevant, include_in_report
+    INTO relevant_value, include_value
     FROM documents
    WHERE storage_key = 'documents/test-0003/original.pdf';
-  IF relevant OR include_in_report THEN
+  IF relevant_value OR include_value THEN
     RAISE EXCEPTION 'flags deveriam nascer falsas';
   END IF;
 END $$;
