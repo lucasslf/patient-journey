@@ -8,6 +8,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,7 +29,7 @@ public class DoctorDocumentController {
   }
 
   @GetMapping("/patients/{patientId}/documents")
-  public ResponseEntity<DocumentDtos.DocumentList> listPatientDocuments(
+  public ResponseEntity<DocumentDtos.DoctorDocumentList> listPatientDocuments(
       @PathVariable UUID patientId,
       @RequestParam(required = false) String query,
       @RequestParam(required = false) DocumentCategory category,
@@ -54,6 +55,14 @@ public class DoctorDocumentController {
   public ResponseEntity<DocumentDtos.DownloadUrl> downloadUrl(@PathVariable UUID documentId) {
     return ResponseEntity.ok(
         documentService.doctorDownloadUrl(SecurityUtils.currentUserId(), documentId));
+  }
+
+  @PatchMapping("/documents/{documentId}/review-flags")
+  public ResponseEntity<DocumentDtos.DoctorDocument> reviewFlags(
+      @PathVariable UUID documentId,
+      @Valid @RequestBody DocumentDtos.DoctorReviewFlagsRequest request) {
+    return ResponseEntity.ok(documentService.updateDoctorReviewFlags(
+        SecurityUtils.currentUserId(), documentId, request));
   }
 
   @PostMapping("/documents/{documentId}/validate")

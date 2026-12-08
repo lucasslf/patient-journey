@@ -2,6 +2,7 @@ package br.com.oncotimeline.documents;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -57,7 +58,18 @@ public final class DocumentDtos {
       Map<String, Object> objectiveData,
       Map<String, Object> doctorOnlyData,
       @Valid @Size(max = 200, message = "Há resultados laboratoriais demais.")
-      List<LabResultInput> labResults) {
+      List<LabResultInput> labResults,
+      Boolean relevant,
+      Boolean includeInReport) {
+  }
+
+  /** Full replacement of the doctor-only RF-24 review flags. */
+  public record DoctorReviewFlagsRequest(
+      @NotNull(message = "Informe se o documento é relevante.")
+      Boolean relevant,
+      @NotNull(
+          message = "Informe se o documento entra no relatório.")
+      Boolean includeInReport) {
   }
 
   public record LabResultInput(
@@ -144,6 +156,56 @@ public final class DocumentDtos {
   }
 
   /**
+   * Doctor-only summary. Unlike {@link DocumentSummary}, it may carry the
+   * patient name, validation state, and RF-24 relevant/report flags.
+   */
+  public record DoctorDocumentSummary(
+      UUID id,
+      UUID patientId,
+      String patientName,
+      String title,
+      DocumentCategory category,
+      LocalDate documentDate,
+      DocumentStatus status,
+      String originalFilename,
+      String contentType,
+      long sizeBytes,
+      Instant patientConfirmedAt,
+      Instant doctorValidatedAt,
+      boolean relevant,
+      boolean includeInReport,
+      Instant createdAt,
+      Instant updatedAt) {
+
+    public static DoctorDocumentSummary of(Document document) {
+      return new DoctorDocumentSummary(
+          document.getId(),
+          document.getPatient().getId(),
+          document.getPatient().getNome(),
+          document.getTitle(),
+          document.getCategory(),
+          document.getDocumentDate(),
+          document.getStatus(),
+          document.getOriginalFilename(),
+          document.getContentType(),
+          document.getSizeBytes(),
+          document.getPatientConfirmedAt(),
+          document.getDoctorValidatedAt(),
+          document.isDoctorRelevant(),
+          document.isIncludeInReport(),
+          document.getCreatedAt(),
+          document.getUpdatedAt());
+    }
+  }
+
+  public record DoctorDocumentList(
+      List<DoctorDocumentSummary> documents,
+      long total,
+      int page,
+      int size) {
+  }
+
+  /**
    * Patient detail view. Doctor-only interpretation/conclusion, extraction
    * errors, and doctor validation metadata do not exist in this type.
    */
@@ -167,6 +229,7 @@ public final class DocumentDtos {
   public record DoctorDocument(
       UUID id,
       UUID patientId,
+      String patientName,
       String title,
       DocumentCategory category,
       LocalDate documentDate,
@@ -184,6 +247,8 @@ public final class DocumentDtos {
       Instant patientConfirmedAt,
       Instant doctorValidatedAt,
       UUID doctorValidatedBy,
+      boolean relevant,
+      boolean includeInReport,
       Instant createdAt,
       Instant updatedAt) {
   }

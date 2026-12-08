@@ -275,7 +275,7 @@ public class DocumentService {
   }
 
   @Transactional
-  public DocumentDtos.DocumentList listDoctorDocuments(
+  public DocumentDtos.DoctorDocumentList listDoctorDocuments(
       UUID doctorUserId, UUID patientId, String query, DocumentCategory category,
       DocumentStatus status, LocalDate fromDate, LocalDate toDate, int page, int size) {
     Doctor doctor = findDoctor(doctorUserId);
@@ -283,12 +283,24 @@ public class DocumentService {
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "patient_not_found",
             "Paciente não encontrado."));
     requireLinkedDoctor(doctor, patient);
-    DocumentDtos.DocumentList result =
-        search(patientId, query, category, status, fromDate, toDate, page, size);
+    validateSearch(page, size, fromDate, toDate);
+    Sort sort = Sort.by(
+        Sort.Order.desc("documentDate").nullsLast(),
+        Sort.Order.desc("createdAt"),
+        Sort.Order.asc("id"));
+    Page<Document> result = documentRepository.searchByPatientId(
+        patientId, escapeLike(query),
+        category == null ? null : category.name(),
+        status == null ? null : status.name(),
+        fromDate, toDate,
+        PageRequest.of(page, size, sort));
+    DocumentDtos.DoctorDocumentList list = new DocumentDtos.DoctorDocumentList(
+        result.getContent().stream().map(DocumentDtos.DoctorDocumentSummary::of).toList(),
+        result.getTotalElements(), page, size);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "document.list_read", "document",
-        null, patient, Map.of("returned", result.documents().size()),
+        null, patient, Map.of("returned", list.documents().size()),
         br.com.oncotimeline.domain.AuditResultado.OK);
-    return result;
+    return list;
   }
 
   @Transactional
@@ -331,12 +343,43 @@ public class DocumentService {
       replaceLabResults(document, normalizedLabs);
       changed.add("labResults");
     }
+    applyReviewFlags(document, request.relevant(), request.includeInReport(), changed);
     document.setDoctorValidatedAt(Instant.now());
     document.setDoctorValidatedBy(doctor);
     documentRepository.save(document);
     audit(AtorTipo.MEDICO, doctorUserId, "document.doctor_validated", document,
         Map.of("changedFields", changed));
     return doctorDocument(document);
+  }
+
+  @Transactional
+  public DocumentDtos.DoctorDocument updateDoctorReviewFlags(
+      UUID doctorUserId, UUID documentId, DocumentDtos.DoctorReviewFlagsRequest request) {
+    Doctor doctor = findDoctor(doctorUserId);
+    Document document = findDoctorDocument(doctor, documentId);
+    if (document.getUploadedAt() == null
+        || document.getStatus() == DocumentStatus.PENDING_UPLOAD
+        || document.getStatus() == DocumentStatus.UPLOAD_EXPIRED) {
+      throw conflict("upload_not_complete", "Este documento ainda não foi enviado.");
+    }
+    List<String> changed = new ArrayList<>();
+    applyReviewFlags(document, request.relevant(), request.includeInReport(), changed);
+    documentRepository.save(document);
+    audit(AtorTipo.MEDICO, doctorUserId, "document.review_flags_updated", document,
+        Map.of("changedFields", changed));
+    return doctorDocument(document);
+  }
+
+  private void applyReviewFlags(
+      Document document, Boolean relevant, Boolean includeInReport, List<String> changed) {
+    if (relevant != null && document.isDoctorRelevant() != relevant) {
+      document.setDoctorRelevant(relevant);
+      changed.add("relevant");
+    }
+    if (includeInReport != null && document.isIncludeInReport() != includeInReport) {
+      document.setIncludeInReport(includeInReport);
+      changed.add("includeInReport");
+    }
   }
 
   private void verifyUploadedObject(UUID patientUserId, Document document) {
@@ -376,10 +419,8 @@ public class DocumentService {
     });
   }
 
-  private DocumentDtos.DocumentList search(
-      UUID patientId, String query, DocumentCategory category, DocumentStatus status,
-      LocalDate fromDate, LocalDate toDate, int page, int size) {
-    if (page < 0 || size < 1 || size > 100) {
+  private void validateSearch(int page, int size, LocalDate fromDate, LocalDate toDate) {
+    if (page < 0 || page > 1000 || size < 1 || size > 100) {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_pagination",
           "Informe uma paginação válida.");
     }
@@ -387,9 +428,16 @@ public class DocumentService {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_date_range",
           "O período informado é inválido.");
     }
+  }
+
+  private DocumentDtos.DocumentList search(
+      UUID patientId, String query, DocumentCategory category, DocumentStatus status,
+      LocalDate fromDate, LocalDate toDate, int page, int size) {
+    validateSearch(page, size, fromDate, toDate);
     Sort sort = Sort.by(
         Sort.Order.desc("documentDate").nullsLast(),
-        Sort.Order.desc("createdAt"));
+        Sort.Order.desc("createdAt"),
+        Sort.Order.asc("id"));
     Page<Document> result = documentRepository.searchByPatientId(
         patientId, escapeLike(query),
         category == null ? null : category.name(),
@@ -571,6 +619,7 @@ public class DocumentService {
     return new DocumentDtos.DoctorDocument(
         document.getId(),
         document.getPatient().getId(),
+        document.getPatient().getNome(),
         document.getTitle(),
         document.getCategory(),
         document.getDocumentDate(),
@@ -588,6 +637,8 @@ public class DocumentService {
         document.getPatientConfirmedAt(),
         document.getDoctorValidatedAt(),
         document.getDoctorValidatedBy() == null ? null : document.getDoctorValidatedBy().getId(),
+        document.isDoctorRelevant(),
+        document.isIncludeInReport(),
         document.getCreatedAt(),
         document.getUpdatedAt());
   }
