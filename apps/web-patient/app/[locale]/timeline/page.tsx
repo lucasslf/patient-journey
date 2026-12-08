@@ -1,5 +1,5 @@
 import { setRequestLocale } from "next-intl/server";
-import { FutureScreen } from "../../../components/screens/FutureScreen";
+import { TimelineScreen } from "../../../components/screens/TimelineScreen";
 
 export default async function Page({
   params,
@@ -8,5 +8,5 @@ export default async function Page({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  return <FutureScreen titleKey="linhaDoTempo" descriptionKey="linhaDoTempo" />;
+  return <TimelineScreen />;
 }

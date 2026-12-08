@@ -215,6 +215,7 @@ jobs:
         run: |
           bash db/tests/test-0001.sh
           bash db/tests/test-0003.sh
+          bash db/tests/test-0005.sh
 
   openapi:
     name: openapi

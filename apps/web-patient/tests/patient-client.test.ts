@@ -240,3 +240,130 @@ test("polling delay backs off and caps", () => {
   assert.equal(pollingDelayMs(2), 8000);
   assert.equal(pollingDelayMs(20), 15000);
 });
+
+import {
+  buildTimelineQuery,
+  groupJourneyItems,
+  timelineItemTitle,
+  todayInputValue,
+  validateEventDraft,
+} from "../lib/timeline.ts";
+import type { TimelineItem } from "../lib/api.ts";
+
+function timelineItem(overrides: Partial<TimelineItem>): TimelineItem {
+  return {
+    id: "item-1",
+    origin: "manual",
+    date: "2026-04-18",
+    type: "biopsy",
+    title: null,
+    detail: null,
+    documentId: null,
+    documentCategory: null,
+    documentStatus: null,
+    journeyPhase: "diagnosis",
+    createdAt: "2026-04-18T12:00:00Z",
+    ...overrides,
+  };
+}
+
+test("journey grouping keeps empty phases and ungrouped records honest", () => {
+  const groups = groupJourneyItems([
+    timelineItem({}),
+    timelineItem({
+      id: "item-2",
+      type: "hospitalization",
+      title: "Internação",
+      journeyPhase: null,
+    }),
+  ]);
+  assert.equal(groups.length, 7);
+  assert.equal(groups.find((group) => group.value === "diagnosis")?.items.length, 1);
+  assert.equal(groups.find((group) => group.value === "staging")?.items.length, 0);
+  assert.equal(groups.at(-1)?.value, "ungrouped");
+  assert.equal(timelineItemTitle(timelineItem({})), "Biópsia");
+});
+
+test("timeline query includes type, inclusive period, and pagination", () => {
+  assert.equal(
+    buildTimelineQuery({
+      type: "biopsy",
+      fromDate: "2026-04-01",
+      toDate: "2026-04-30",
+      page: 2,
+      size: 50,
+    }),
+    "type=biopsy&fromDate=2026-04-01&toDate=2026-04-30&page=2&size=50",
+  );
+});
+
+test("event draft validation accepts future dates and rejects impossible dates", () => {
+  assert.equal(
+    validateEventDraft({
+      eventType: "medical_consultation",
+      eventDate: "2027-01-15",
+      title: "Retorno",
+    }),
+    null,
+  );
+  assert.match(
+    validateEventDraft({
+      eventType: "surgery",
+      eventDate: "2026-02-30",
+      title: "",
+    }) ?? "",
+    /data válida/,
+  );
+  assert.equal(todayInputValue(new Date(2026, 0, 5)), "2026-01-05");
+});
+
+test("event API client creates, updates, deletes, and lists timeline", async () => {
+  const storage = new MemoryStorage();
+  const calls: Array<{ url: string; method: string; body: string | null }> = [];
+  const client = new PatientApiClient({
+    storage,
+    fetchFn: async (input, init) => {
+      const url = String(input);
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : null,
+      });
+      if (url.endsWith("/auth/login")) return jsonResponse(tokens());
+      if (url.includes("/timeline?")) {
+        return jsonResponse({ items: [], total: 0, page: 0, size: 50 });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return jsonResponse({
+        id: "event-1",
+        patientId: "patient-1",
+        eventType: "biopsy",
+        eventDate: "2026-04-18",
+        title: null,
+        doctorComplement: null,
+        doctorComplementedAt: null,
+        doctorComplementedBy: null,
+        createdAt: "2026-04-18T12:00:00Z",
+        updatedAt: "2026-04-18T12:00:00Z",
+      });
+    },
+  });
+  await client.login("maria@example.com", "secret-password");
+  await client.createEvent({ eventType: "biopsy", eventDate: "2026-04-18", title: null });
+  await client.updateEvent("event-1", {
+    eventType: "biopsy",
+    eventDate: "2026-04-19",
+    title: "Biópsia",
+  });
+  await client.deleteEvent("event-1");
+  await client.listTimeline({ type: "biopsy", fromDate: "2026-04-01" });
+  assert.deepEqual(
+    calls.slice(1).map((call) => `${call.method} ${call.url}`),
+    [
+      "POST /api/events",
+      "PATCH /api/events/event-1",
+      "DELETE /api/events/event-1",
+      "GET /api/timeline?type=biopsy&fromDate=2026-04-01&page=0&size=50",
+    ],
+  );
+});

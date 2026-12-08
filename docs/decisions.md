@@ -1,4 +1,4 @@
-# Decisões — log das Fases 0 e 1
+# Decisões — log das Fases 0, 1 e 2
 
 Decisões fechadas pelo usuário (não reabrir) estão no plano de
 implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
@@ -134,3 +134,45 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   apertar o CORS do bucket de documentos quando o domínio existir (hoje
   `*`); ícones PNG e estratégia offline do service worker; UI do médico,
   timeline, alertas (selo) e relatório nas fases seguintes.
+
+## Fase 2, fatia 1 — eventos manuais e linha do tempo compartilhada (2026-12-07)
+
+- **Evento manual mínimo (RF-16/RF-17):** tipo entre os 15 do MVP + data,
+  título curto opcional (máx. 120). Data futura é permitida porque consulta ou
+  tratamento agendado também é item da jornada; só anos implausíveis de
+  digitação são barrados (1900–2100). Paciente cria, lista, corrige e exclui
+  os próprios eventos; médico vinculado lista e complementa pela API. A UI do
+  médico continua Fase 3.
+- **Complemento do médico é compartilhado:** como a timeline é única e
+  idêntica (RF-19), o complemento (máx. 500) é detalhe factual visível ao
+  paciente — nunca interpretação, comentário clínico, orientação, alerta ou
+  texto de relatório. Se o paciente muda tipo/data do evento, o complemento
+  antigo é removido para não descrever outro evento. Metadados de auditoria
+  guardam só ação/campos alterados/contagens, nunca título ou complemento.
+- **Quais documentos entram:** documentos datados já enviados
+  (`received`, `queued`, `processing`, `extracted`, `confirmed` ou `failed`).
+  `pending_upload`/`upload_expired` ainda não são itens da jornada e documento
+  sem data fica na biblioteca até a data ser informada ou lida — a timeline
+  não inventa data clínica a partir do upload. O item compartilhado não tem
+  `doctorOnlyData`, erro interno de extração, alerta nem flag de relatório.
+- **Ordem e filtros:** cronológica crescente; empate por `createdAt`, origem e
+  ID, para paciente e médico verem a mesma sequência. Filtro por tipo aceita
+  tipo de evento manual, categoria de documento ou `document` (sem categoria);
+  período é inclusivo nas duas pontas e usa datas locais `LocalDate`, sem
+  conversão de fuso. Paginação limitada (`page` até 1000, `size` até 100).
+- **Mapa da jornada sem inferência clínica:** o bloco vem só do tipo/categoria
+  registrado — laboratório→investigação; biópsia/anatomopatológico/
+  imuno-histoquímica/molecular→diagnóstico; imagem→estadiamento;
+  cirurgia/radioterapia→tratamento local; quimioterapia/imunoterapia/terapia
+  alvo/hormonioterapia/transplante→tratamento sistêmico; consulta→seguimento.
+  Internação, alta, transfusão, procedimento genérico e documento sem
+  categoria ficam em “Outros registros”. O mapa organiza registros; não afirma
+  que o paciente entrou, concluiu ou permanece numa fase clínica. Fases vazias
+  aparecem vazias.
+- **PWA:** adicionar/editar/excluir evento, timeline horizontal com lista
+  legível e filtros tipo/período, mapa por fases e contagens reais na home.
+  Sem dados falsos, insights ou orientação ao paciente.
+- **Nós que continuam abertos:** UI do médico/perfil clínico (Fase 3), alertas
+  com selo (Fase 4, padrão provisório sem push), relatório (Fase 5), limpeza
+  de uploads pendentes, CORS do bucket com domínio real, ícones PNG/offline e
+  decisão pré-piloto de cookie HttpOnly/BFF.
