@@ -28,16 +28,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    const api = doctorApi();
-    if (!api.hasStoredSession) {
-      queueMicrotask(() => {
-        if (!cancelled) setState("anonymous");
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    api
+    // Restore from the HttpOnly refresh cookie; 401 means anonymous.
+    doctorApi()
       .ensureSession()
       .then((sessionUser) => {
         if (cancelled) return;

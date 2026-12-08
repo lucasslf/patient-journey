@@ -42,7 +42,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-test("patient login is rejected and the issued refresh token is revoked", async () => {
+test("patient login is rejected and the issued cookie session is revoked", async () => {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const storage = new MemoryStorage();
   const api = new DoctorApiClient({
@@ -52,15 +52,15 @@ test("patient login is rejected and the issued refresh token is revoked", async 
       if (String(url).endsWith("/auth/login")) {
         return jsonResponse({
           accessToken: "patient-access",
-          refreshToken: "patient-refresh",
           tokenType: "Bearer",
           expiraEm: "2999-01-01T00:00:00Z",
           usuario: { id: "patient-1", papel: "paciente", nome: "Paciente", patientId: "patient-1" },
         });
       }
       if (String(url).endsWith("/auth/logout")) {
-        assert.equal(init?.headers && (init.headers as Record<string, string>).Authorization, "Bearer patient-access");
-        assert.equal(init?.body, JSON.stringify({ refreshToken: "patient-refresh" }));
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer patient-access");
+        assert.equal(new Headers(init?.headers).get("X-Session-App"), "paciente");
+        assert.equal(init?.body, undefined);
         return new Response(null, { status: 204 });
       }
       throw new Error(`unexpected ${url}`);
@@ -76,40 +76,54 @@ test("patient login is rejected and the issued refresh token is revoked", async 
   assert.equal(calls.length, 2);
 });
 
-test("doctor session stores refresh token only, never access token or invite link", async () => {
+test("doctor login stores nothing in web storage", async () => {
   const storage = new MemoryStorage();
+  storage.setItem("oncotimeline.doctor.session.v1", "legacy-refresh-secret");
   const api = new DoctorApiClient({
     storage,
     fetchFn: async () =>
       jsonResponse({
         accessToken: "doctor-access-secret",
-        refreshToken: "doctor-refresh",
         tokenType: "Bearer",
         expiraEm: "2999-01-01T00:00:00Z",
         usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
       }),
   });
-
-  await api.login("d@example.com", "secret");
-  const stored = storage.getItem("oncotimeline.doctor.session.v1") ?? "";
-  assert.match(stored, /doctor-refresh/);
-  assert.doesNotMatch(stored, /doctor-access-secret/);
-  assert.doesNotMatch(stored, /convite|invite/i);
-});
-
-test("stored non-doctor session is discarded", () => {
-  const storage = new MemoryStorage();
-  storage.setItem(
-    "oncotimeline.doctor.session.v1",
-    JSON.stringify({
-      refreshToken: "patient-refresh",
-      user: { id: "patient-1", papel: "paciente", nome: "Paciente", patientId: "patient-1" },
-    }),
-  );
-  const api = new DoctorApiClient({ storage, fetchFn: async () => jsonResponse({}) });
-  assert.equal(api.currentUser, null);
   assert.equal(storage.getItem("oncotimeline.doctor.session.v1"), null);
+  await api.login("d@example.com", "secret");
+  assert.equal(storage.getItem("oncotimeline.doctor.session.v1"), null);
+  assert.equal(api.currentUser?.papel, "medico");
 });
+
+test("doctor refresh/logout use cookie endpoints with session-app header", async () => {
+  const seen: Array<{ url: string; init?: RequestInit }> = [];
+  const api = new DoctorApiClient({
+    storage: new MemoryStorage(),
+    fetchFn: async (url, init) => {
+      seen.push({ url: String(url), init });
+      if (String(url).endsWith("/auth/logout")) return new Response(null, { status: 204 });
+      return jsonResponse({
+        accessToken: "doctor-access",
+        tokenType: "Bearer",
+        expiraEm: "2999-01-01T00:00:00Z",
+        usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
+      });
+    },
+  });
+  await api.refreshSession();
+  await api.changePassword("secret-atual-123", "nova-senha-forte-456", "nova-senha-forte-456");
+  await api.logout();
+  assert.deepEqual(seen.map((call) => call.url), [
+    "/api/auth/refresh",
+    "/api/auth/password",
+    "/api/auth/logout",
+  ]);
+  assert.equal(seen[0].init?.body, undefined);
+  assert.equal(new Headers(seen[0].init?.headers).get("X-Session-App"), "medico");
+  assert.equal(seen[2].init?.body, undefined);
+  assert.equal(api.currentUser, null);
+});
+
 
 test("parallel 401 responses share one refresh rotation", async () => {
   let patientCalls = 0;
@@ -122,7 +136,6 @@ test("parallel 401 responses share one refresh rotation", async () => {
       if (path.endsWith("/auth/login")) {
         return jsonResponse({
           accessToken: "old-access",
-          refreshToken: "old-refresh",
           tokenType: "Bearer",
           expiraEm: "2999-01-01T00:00:00Z",
           usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
@@ -133,7 +146,6 @@ test("parallel 401 responses share one refresh rotation", async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
         return jsonResponse({
           accessToken: "new-access",
-          refreshToken: "new-refresh",
           tokenType: "Bearer",
           expiraEm: "2999-01-01T00:00:00Z",
           usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },
@@ -359,7 +371,6 @@ test("report create/update/export use doctor endpoints and blob auth", async () 
       if (path.endsWith("/auth/login")) {
         return jsonResponse({
           accessToken: "doctor-access",
-          refreshToken: "doctor-refresh",
           tokenType: "Bearer",
           expiraEm: "2999-01-01T00:00:00Z",
           usuario: { id: "doctor-1", papel: "medico", nome: "Dra. Exemplo", patientId: null },

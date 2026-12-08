@@ -27,6 +27,10 @@ export function PrivacyScreen() {
   const [term, setTerm] = useState<ConsentTerm | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [password, setPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [deletion, setDeletion] = useState<DeletionRequested | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,6 +108,31 @@ export function PrivacyScreen() {
     await run("reconsent", async () => {
       setStatus(await patientApi().reconsent(term));
       setAccepted(false);
+    });
+  }
+
+  async function changePassword(event: FormEvent) {
+    event.preventDefault();
+    setPasswordChanged(false);
+    if (
+      newPassword.length < 12 ||
+      newPassword.length > 72 ||
+      newPassword === currentPassword ||
+      newPassword !== newPasswordConfirmation
+    ) {
+      setError(new Error(t("senhaInvalida")));
+      return;
+    }
+    await run("password", async () => {
+      await patientApi().changePassword(
+        currentPassword,
+        newPassword,
+        newPasswordConfirmation,
+      );
+      setCurrentPassword("");
+      setNewPassword("");
+      setNewPasswordConfirmation("");
+      setPasswordChanged(true);
     });
   }
 
@@ -222,6 +251,62 @@ export function PrivacyScreen() {
             ) : (
               <p>{t("contatoNaoPublicado")}</p>
             )}
+          </section>
+
+          <section className="card">
+            <h2>{t("senhaTitulo")}</h2>
+            <p>{t("senhaDescricao")}</p>
+            {passwordChanged ? (
+              <p className="notice" role="status">{t("senhaAlterada")}</p>
+            ) : null}
+            <form onSubmit={changePassword}>
+              <label>
+                {t("senhaAtual")}
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                {t("senhaNova")}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={72}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                {t("senhaConfirmacao")}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={72}
+                  value={newPasswordConfirmation}
+                  onChange={(event) => setNewPasswordConfirmation(event.target.value)}
+                  required
+                />
+              </label>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={
+                  busy !== null ||
+                  !currentPassword ||
+                  newPassword.length < 12 ||
+                  newPassword !== newPasswordConfirmation
+                }
+              >
+                {busy === "password" ? t("senhaAlterando") : t("senhaAlterar")}
+              </button>
+            </form>
           </section>
 
           <section className="card">

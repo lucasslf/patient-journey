@@ -15,8 +15,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Segurança da API: stateless, JWT no header Authorization. Sem sessão, sem
- * CSRF (não há cookies), sem login por formulário. O RBAC por papel é feito
+ * Segurança da API: stateless, JWT no header Authorization. O único cookie
+ * é o refresh HttpOnly escopado a /api/auth; os endpoints de auth fazem a
+ * checagem de origem (CSRF) em AuthCookieManager. Sem login por formulário.
+ * O RBAC por papel é feito
  * com @PreAuthorize nos controllers + checagens de propriedade nos services
  * (ver docs/rbac.md).
  */
@@ -52,7 +54,8 @@ public class SecurityConfig {
               response.getWriter().write(ERRO_ACESSO_NEGADO);
             }))
         .authorizeHttpRequests(auth -> auth
-            .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/refresh", "/cadastro")
+            .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/refresh",
+                "/auth/logout", "/cadastro")
             .permitAll()
             .requestMatchers(HttpMethod.GET, "/convites/*/validar",
                 "/termos/consentimento/atual", "/health")

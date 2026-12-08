@@ -307,6 +307,11 @@ resource "aws_ecs_task_definition" "api" {
       { name = "SQS_EXTRACTION_QUEUE_URL", value = var.extraction_queue_url },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "JAVA_TOOL_OPTIONS", value = "-XX:MaxRAMPercentage=70.0" },
+      # Refresh cookie: Secure always in deployed environments; exact
+      # Origin allowlist for CSRF (empty fails closed until domain/origin
+      # is configured, same gate as documents CORS).
+      { name = "AUTH_COOKIE_SECURE", value = "true" },
+      { name = "AUTH_ALLOWED_ORIGINS", value = join(",", var.auth_allowed_origins) },
       { name = "PORT", value = tostring(var.api_port) }
     ]
 

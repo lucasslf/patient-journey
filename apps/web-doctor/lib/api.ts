@@ -1,12 +1,11 @@
 // Typed client for the doctor web app.
 //
-// Token-storage tradeoff: the existing API uses bearer tokens. Although this
-// app has an SSR server, it does not yet have a BFF/session layer that could
-// hold an HttpOnly cookie without redesigning authentication. To minimize
-// exposure, the short access token lives only in memory and only the rotating
-// refresh token plus a minimal user summary are kept in sessionStorage
-// (tab-session scoped, cleared on logout or refresh failure). Invite links
-// and tokens are never persisted or logged by this client.
+// Session storage: the short access token lives only in memory. The
+// rotating refresh token lives only in an HttpOnly, SameSite=Strict cookie
+// scoped to /api/auth (role-scoped, so patient and doctor sessions can
+// coexist on the shared origin); JavaScript cannot read it. Nothing
+// token-like is persisted or logged. The legacy sessionStorage entry from
+// the pre-cookie design is purged on startup.
 
 export type UserRole = "medico" | "paciente";
 export type Sex = "feminino" | "masculino" | "outro" | "prefiro_nao_informar";
@@ -59,7 +58,6 @@ export interface SessionUser {
 
 export interface TokenResponse {
   accessToken: string;
-  refreshToken: string;
   tokenType: string;
   expiraEm: string;
   usuario: SessionUser;
@@ -402,11 +400,6 @@ export interface SessionStorageLike {
   removeItem(key: string): void;
 }
 
-interface StoredSession {
-  refreshToken: string;
-  user: SessionUser;
-}
-
 export interface DoctorApiClientOptions {
   baseUrl?: string;
   fetchFn?: typeof fetch;
@@ -414,7 +407,7 @@ export interface DoctorApiClientOptions {
   now?: () => number;
 }
 
-const SESSION_KEY = "oncotimeline.doctor.session.v1";
+const LEGACY_SESSION_KEY = "oncotimeline.doctor.session.v1";
 const REFRESH_SKEW_MS = 30_000;
 
 function browserSessionStorage(): SessionStorageLike | null {
@@ -427,31 +420,6 @@ function browserSessionStorage(): SessionStorageLike | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseStoredSession(raw: string | null): StoredSession | null {
-  if (!raw) return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || typeof value.refreshToken !== "string" || !value.refreshToken) {
-      return null;
-    }
-    const user = value.user;
-    if (
-      !isRecord(user) ||
-      typeof user.id !== "string" ||
-      user.papel !== "medico" ||
-      typeof user.nome !== "string"
-    ) {
-      return null;
-    }
-    return {
-      refreshToken: value.refreshToken,
-      user: { id: user.id, papel: "medico", nome: user.nome, patientId: null },
-    };
-  } catch {
-    return null;
-  }
 }
 
 export function parseApiError(status: number, body: unknown): ApiError {
@@ -518,7 +486,6 @@ export class DoctorApiClient {
   private readonly now: () => number;
   private accessToken: string | null = null;
   private accessExpiresAt = 0;
-  private refreshToken: string | null = null;
   private user: SessionUser | null = null;
   private refreshPromise: Promise<SessionUser> | null = null;
 
@@ -527,33 +494,29 @@ export class DoctorApiClient {
     this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
     this.storage = options.storage === undefined ? browserSessionStorage() : options.storage;
     this.now = options.now ?? Date.now;
-    this.restore();
+    this.purgeLegacySession();
   }
 
   get currentUser(): SessionUser | null {
     return this.user;
   }
 
-  get hasStoredSession(): boolean {
-    return Boolean(this.refreshToken && this.user);
-  }
-
-  private restore(): void {
-    const stored = parseStoredSession(this.storage?.getItem(SESSION_KEY) ?? null);
-    if (!stored) {
-      this.storage?.removeItem(SESSION_KEY);
-      return;
+  private purgeLegacySession(): void {
+    // Pre-cookie builds kept the refresh token in sessionStorage. Remove it
+    // so an upgraded browser does not retain a readable copy; the cookie
+    // session (or a fresh login) is the only path now.
+    try {
+      this.storage?.removeItem(LEGACY_SESSION_KEY);
+    } catch {
+      // Storage may be unavailable (private mode); nothing to purge.
     }
-    this.refreshToken = stored.refreshToken;
-    this.user = stored.user;
   }
 
   clearSession(): void {
     this.accessToken = null;
     this.accessExpiresAt = 0;
-    this.refreshToken = null;
     this.user = null;
-    this.storage?.removeItem(SESSION_KEY);
+    this.purgeLegacySession();
   }
 
   private setSession(tokens: TokenResponse): SessionUser {
@@ -565,13 +528,8 @@ export class DoctorApiClient {
       );
     }
     this.accessToken = tokens.accessToken;
-    this.refreshToken = tokens.refreshToken;
     this.accessExpiresAt = Date.parse(tokens.expiraEm) || this.now() + 15 * 60_000;
     this.user = tokens.usuario;
-    this.storage?.setItem(
-      SESSION_KEY,
-      JSON.stringify({ refreshToken: tokens.refreshToken, user: tokens.usuario }),
-    );
     return tokens.usuario;
   }
 
@@ -582,7 +540,9 @@ export class DoctorApiClient {
       false,
     );
     if (tokens.usuario.papel !== "medico") {
-      await this.revokeTokens(tokens).catch(() => undefined);
+      await this.revokeSession(tokens.usuario.papel, tokens.accessToken).catch(
+        () => undefined,
+      );
       this.clearSession();
       throw new ApiError(
         403,
@@ -595,19 +555,19 @@ export class DoctorApiClient {
 
   async refreshSession(): Promise<SessionUser> {
     if (this.refreshPromise) return this.refreshPromise;
-    const refreshToken = this.refreshToken;
-    if (!refreshToken) {
-      this.clearSession();
-      throw new ApiError(401, "sessao_invalida", "Sua sessão expirou. Faça login novamente.");
-    }
     this.refreshPromise = (async () => {
       try {
-        const tokens = await this.request<TokenResponse>(
-          "/auth/refresh",
-          { method: "POST", body: JSON.stringify({ refreshToken }) },
-          false,
-        );
-        return this.setSession(tokens);
+        // Serialize across tabs: the cookie rotates on every refresh, so
+        // two tabs refreshing at once would otherwise present the same
+        // cookie and one would fail as reuse. Web Locks are best-effort.
+        return await this.withRefreshLock(async () => {
+          const tokens = await this.request<TokenResponse>(
+            "/auth/refresh",
+            { method: "POST", headers: { "X-Session-App": "medico" } },
+            false,
+          );
+          return this.setSession(tokens);
+        });
       } catch (error) {
         this.clearSession();
         throw error;
@@ -618,6 +578,27 @@ export class DoctorApiClient {
     return this.refreshPromise;
   }
 
+  private async withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+    const locks =
+      typeof navigator === "undefined"
+        ? undefined
+        : (navigator as { locks?: { request: <R>(name: string, cb: () => Promise<R>) => Promise<R> } }).locks;
+    if (!locks?.request) return operation();
+    return locks.request("oncotimeline-refresh-medico", operation);
+  }
+
+  async changePassword(
+    senhaAtual: string,
+    novaSenha: string,
+    confirmacaoNovaSenha: string,
+  ): Promise<SessionUser> {
+    const tokens = await this.request<TokenResponse>("/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ senhaAtual, novaSenha, confirmacaoNovaSenha }),
+    });
+    return this.setSession(tokens);
+  }
+
   async ensureSession(): Promise<SessionUser> {
     if (this.user && this.accessToken && this.accessExpiresAt > this.now() + REFRESH_SKEW_MS) {
       return this.user;
@@ -625,34 +606,19 @@ export class DoctorApiClient {
     return this.refreshSession();
   }
 
-  private async revokeTokens(tokens: TokenResponse): Promise<void> {
+  private async revokeSession(role: UserRole, accessToken: string | null): Promise<void> {
     await this.rawRequest(
       "/auth/logout",
-      {
-        method: "POST",
-        body: JSON.stringify({ refreshToken: tokens.refreshToken }),
-      },
-      tokens.accessToken,
+      { method: "POST", headers: { "X-Session-App": role } },
+      accessToken,
     );
   }
 
   async logout(): Promise<void> {
-    if (!this.refreshToken) {
-      this.clearSession();
-      return;
-    }
     try {
-      if (!this.accessToken || this.accessExpiresAt <= this.now() + REFRESH_SKEW_MS) {
-        await this.refreshSession();
-      }
-      await this.rawRequest(
-        "/auth/logout",
-        {
-          method: "POST",
-          body: JSON.stringify({ refreshToken: this.refreshToken }),
-        },
-        this.accessToken,
-      );
+      // The server revokes the cookie session and clears the cookie; no
+      // refresh-first dance is needed even if the access token expired.
+      await this.revokeSession("medico", this.accessToken);
     } finally {
       this.clearSession();
     }

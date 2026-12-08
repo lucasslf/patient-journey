@@ -228,6 +228,15 @@
     "sair": "Sair",
     "contatoTitulo": "Canal de privacidade",
     "contato": "Contato de privacidade: {email}",
-    "contatoNaoPublicado": "O canal de privacidade ainda não foi publicado. Ele precisa ser definido antes do piloto."
+    "contatoNaoPublicado": "O canal de privacidade ainda não foi publicado. Ele precisa ser definido antes do piloto.",
+    "senhaTitulo": "Alterar senha",
+    "senhaDescricao": "Use pelo menos 12 caracteres. Ao alterar, outras sessões serão encerradas e será preciso entrar novamente nelas com a nova senha.",
+    "senhaAtual": "Senha atual",
+    "senhaNova": "Nova senha",
+    "senhaConfirmacao": "Confirmar nova senha",
+    "senhaAlterar": "Alterar senha",
+    "senhaAlterando": "Alterando…",
+    "senhaAlterada": "Senha alterada. Outras sessões foram encerradas.",
+    "senhaInvalida": "A nova senha deve ter entre 12 e 72 caracteres, ser diferente da atual e conferir com a confirmação."
   }
 }

@@ -9,6 +9,7 @@ import { doctorRoutes } from "../../lib/routes";
 import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
 import { InviteManager } from "../InviteManager";
 import { PatientCards } from "../PatientCards";
+import { PasswordChangeCard } from "../PasswordChangeCard";
 
 export function DashboardScreen() {
   const [data, setData] = useState<PatientList | null>(null);
@@ -172,6 +173,8 @@ export function DashboardScreen() {
       </section>
 
       <InviteManager slots={data?.slots ?? null} onChanged={() => void load(appliedQuery)} />
+
+      <PasswordChangeCard />
 
       <p className="muted small">
         Alertas críticos e relatórios aparecem só neste painel do médico, em selo

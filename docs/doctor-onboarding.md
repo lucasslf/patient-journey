@@ -20,8 +20,9 @@ used to create fake users.
    in email, chat, tickets, shell history, or a committed file.
 3. Generate the initial password in a password manager (at least 12
    characters) and share it only through the agreed secure channel. The
-   doctor should replace it when a self-service change flow exists; today
-   there is no password-change/reset endpoint (see limitations below).
+   doctor must replace it on first login via "Alterar senha" on the
+   dashboard (self-service change exists; there is still no email reset —
+   see limitations below).
 4. Check for an existing login/CRM before inserting:
 
 ```sql

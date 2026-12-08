@@ -23,9 +23,10 @@ toca no DDL; o schema é o do Flyway, ponto.
 
 | Método | Rota | Papel | O que faz |
 |---|---|---|---|
-| POST | `/auth/login` | público | JWT (15 min) + refresh (30 dias, rotacionado) |
-| POST | `/auth/refresh` | público | Roda o refresh, invalida o antigo |
-| POST | `/auth/logout` | autenticado | Invalida o refresh (idempotente) |
+| POST | `/auth/login` | público | JWT (15 min) no JSON + refresh (30 dias) só em cookie HttpOnly |
+| POST | `/auth/refresh` | público (cookie) | Rotaciona o cookie de refresh do papel (`X-Session-App`) |
+| POST | `/auth/logout` | público (cookie) | Revoga o refresh e limpa o cookie (idempotente) |
+| POST | `/auth/password` | autenticado | Altera a senha; revoga outras sessões, mantém esta com cookie novo |
 | POST | `/invites` | MEDICO | Cria convite (limite: 5 vagas por médico) |
 | GET | `/invites` | MEDICO | Lista os convites do médico |
 | GET | `/invites/{id}` | MEDICO | Detalhe (só do próprio médico) |
@@ -59,8 +60,11 @@ toca no DDL; o schema é o do Flyway, ponto.
 5. **Auditoria:** todo evento de auth, consentimento e convite vai para
    `audit_log` (append-only; UPDATE/DELETE barrados por trigger).
    Taxonomia em plano técnico §7.1.
-6. **Auth:** JWT curto (15 min) + refresh token rotacionado (30 dias, hash
-   em `refresh_tokens`). Senhas com BCrypt (custo 12).
+6. **Auth:** JWT curto (15 min, memória do navegador) + refresh rotacionado
+   (30 dias, hash em `refresh_tokens`) só em cookie HttpOnly
+   SameSite=Strict escopado a `/api/auth`, um por papel. Endpoints de auth
+   exigem Origin/Referer da allowlist exata `AUTH_ALLOWED_ORIGINS` (CSRF);
+   vazio falha fechado. Senhas com BCrypt (custo 12).
 7. **Segredos:** senha do banco e segredo JWT vêm do Secrets Manager via
    variáveis injetadas pelo ECS (ver `infra/terraform/modules/ecs`). Nunca
    em código, variável de ambiente crua ou repositório.

@@ -79,7 +79,7 @@ resource "aws_cloudfront_distribution" "main" {
 
     forwarded_values {
       query_string = true
-      headers      = ["Authorization", "Host"]
+      headers      = ["Authorization", "Host", "Origin", "Referer"]
       cookies { forward = "all" }
     }
 
