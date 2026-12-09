@@ -88,7 +88,8 @@ jobs:
           sids = {st.get('Sid') for st in doc['Statement']}
           required = {'BedrockDataRetention', 'LambdaEventSourceMappings',
                       'CloudFrontOriginRequestPolicies',
-                      'CloudFrontListOriginRequestPolicies'}
+                      'CloudFrontListOriginRequestPolicies',
+                      'DescribeCloudFrontPrefixList'}
           if sids != required:
               print(f'statements {sorted(sids)} != {sorted(required)}'); sys.exit(1)
           for st in doc['Statement']:

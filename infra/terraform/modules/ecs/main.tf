@@ -209,8 +209,10 @@ resource "aws_lb" "main" {
   name               = "${var.project}-${var.environment}-alb"
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [var.alb_security_group_id]
-  subnets            = var.public_subnet_ids
+  security_groups            = [var.alb_security_group_id]
+  subnets                    = var.public_subnet_ids
+  drop_invalid_header_fields = true
+  desync_mitigation_mode     = "defensive"
 }
 
 resource "aws_lb_target_group" "api" {

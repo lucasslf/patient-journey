@@ -60,3 +60,11 @@ onboarding (sem contas falsas).
 Qualquer vazamento/cegueira quebrada, consentimento sem revisão jurídica,
 canal de privacidade fictício, origem de produção com wildcard, ou
 produção aprovada sem os médicos terem visto o produto.
+
+## Auditoria fatia 6 (2026-12-08) — itens baixos/adiados
+
+- [ ] Habilitar Dependabot alerts no GitHub (hoje desabilitados) ou
+      aceitar por escrito; `npm audit` não rodou (registry 403).
+- [ ] CloudFront response headers policy para o PWA + CSP com nonces.
+- [ ] Pin de GitHub Actions por SHA; majors de dependências em PRs
+      próprios. Detalhes em `docs/audit-2026-12-08.md`.
