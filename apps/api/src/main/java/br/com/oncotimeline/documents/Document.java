@@ -89,6 +89,10 @@ public class Document {
   @Column(name = "extraction_error")
   private String extractionError;
 
+  /** clear/partial/illegible from extraction (M7); null before extraction. */
+  @Column(name = "extraction_legibility")
+  private String extractionLegibility;
+
   @Column(name = "upload_expires_at", nullable = false)
   private Instant uploadExpiresAt;
 

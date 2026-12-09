@@ -256,6 +256,11 @@ test("validation payload preserves unknown objective/doctor-only data and Brazil
         resolvedAt: null,
         resolvedBy: null,
         resolutionReason: null,
+    needsDoctorReview: false,
+    reviewReason: null,
+    extractionLegibility: "clear",
+    originalUnit: "/mm3",
+    resultDate: "2026-04-18",
       },
     ],
     objectiveData: {
@@ -288,6 +293,7 @@ test("validation payload preserves unknown objective/doctor-only data and Brazil
         resultDate: "2026-04-18",
       },
     ],
+    extractionLegibility: "clear",
     createdAt: "2026-04-18T12:00:00Z",
     updatedAt: "2026-04-18T12:00:00Z",
   } satisfies DoctorDocument;
@@ -352,6 +358,11 @@ test("lab alert badge and values are labeled in text, not color only", () => {
     resolvedAt: null,
     resolvedBy: null,
     resolutionReason: null,
+    needsDoctorReview: false,
+    reviewReason: null,
+    extractionLegibility: "clear",
+    originalUnit: "/mm3",
+    resultDate: "2026-04-18",
   };
   assert.equal(formatLabAlertValue(alert), "6,8 g/dL");
   assert.equal(formatLabAlertThreshold(alert), "< 7 g/dL");

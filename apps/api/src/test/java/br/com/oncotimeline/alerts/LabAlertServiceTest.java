@@ -201,7 +201,7 @@ class LabAlertServiceTest {
     when(patientRepository.findById(patient.getId())).thenReturn(Optional.of(patient));
     when(labAlertRepository.findForPatient(eq(patient.getId()), eq(null), any()))
         .thenReturn(List.of(alert));
-    when(labAlertRepository.countByPatientIdAndStatus(patient.getId(), LabAlertStatus.ACTIVE))
+    when(labAlertRepository.countDistinctActiveForPatient(patient.getId()))
         .thenReturn(1L);
 
     var result = service.listPatientAlerts(doctor.getUser().getId(), patient.getId(), null);
@@ -214,6 +214,87 @@ class LabAlertServiceTest {
         .thenReturn(Optional.of(otherDoctor));
     assertThrows(ApiException.class, () ->
         service.listPatientAlerts(otherDoctor.getUser().getId(), patient.getId(), null));
+  }
+
+  @Test
+  void resolvedAlertDoesNotResurrectOnRoutineRevalidateButWorseReopens() {
+    LabAlert resolved = alert(LabAlertStatus.RESOLVED, "850");
+    resolved.setResolvedAt(Instant.now());
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of(labResult("neutrophils", "Segmentados", "800", "=", "/µL")));
+    when(labAlertRepository.findByDocumentIdAndStatusInOrderByCreatedAtDescIdDesc(
+        eq(document.getId()), any())).thenReturn(List.of());
+    when(labAlertRepository
+        .findFirstByDocumentIdAndRuleCodeAndStatusOrderByResolvedAtDescIdDesc(
+            eq(document.getId()), eq("neutrophils_low"), eq(LabAlertStatus.RESOLVED)))
+        .thenReturn(Optional.of(resolved));
+
+    service.reconcileDocument(document, AtorTipo.MEDICO, doctor.getUser().getId());
+    verify(labAlertRepository, never()).saveAndFlush(any());
+
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of(labResult("neutrophils", "Segmentados", "600", "=", "/µL")));
+    when(labAlertRepository.saveAndFlush(any(LabAlert.class)))
+        .thenAnswer(invocation -> {
+          LabAlert created = invocation.getArgument(0);
+          created.setId(UUID.randomUUID());
+          return created;
+        });
+    service.reconcileDocument(document, AtorTipo.MEDICO, doctor.getUser().getId());
+    verify(labAlertRepository).saveAndFlush(any(LabAlert.class));
+  }
+
+  @Test
+  void acknowledgedWorseningRebadges() {
+    LabAlert existing = alert(LabAlertStatus.ACKNOWLEDGED, "850");
+    existing.setAcknowledgedAt(Instant.now());
+    existing.setAcknowledgedBy(doctor);
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of(labResult("neutrophils", "Segmentados", "500", "=", "/µL")));
+    when(labAlertRepository.findByDocumentIdAndStatusInOrderByCreatedAtDescIdDesc(
+        eq(document.getId()), any())).thenReturn(List.of(existing));
+
+    service.reconcileDocument(document, AtorTipo.PACIENTE, patient.getUser().getId());
+
+    assertEquals(LabAlertStatus.ACTIVE, existing.getStatus());
+    assertEquals(null, existing.getAcknowledgedAt());
+  }
+
+  @Test
+  void patientCorrectionOfUnseenAlertKeepsBadgeFlaggedUntilDoctorAcks() {
+    LabAlert unseen = alert(LabAlertStatus.ACTIVE, "850");
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of(labResult("neutrophils", "Segmentados", "1500", "=", "/µL")));
+    when(labAlertRepository.findByDocumentIdAndStatusInOrderByCreatedAtDescIdDesc(
+        eq(document.getId()), any())).thenReturn(List.of(unseen));
+
+    service.reconcileDocument(document, AtorTipo.PACIENTE, patient.getUser().getId());
+
+    assertEquals(LabAlertStatus.ACTIVE, unseen.getStatus());
+    org.junit.jupiter.api.Assertions.assertTrue(unseen.isNeedsDoctorReview());
+    assertEquals(LabAlertSourceState.EXTRACTED, unseen.getSourceState());
+
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(labAlertRepository.findById(unseen.getId())).thenReturn(Optional.of(unseen));
+    var acked = service.acknowledge(doctor.getUser().getId(), unseen.getId());
+    assertEquals(LabAlertStatus.RESOLVED, acked.status());
+    assertFalse(acked.needsDoctorReview());
+  }
+
+  @Test
+  void duplicateAndStaleCreationsAreSuppressed() {
+    when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
+        .thenReturn(List.of(labResult("neutrophils", "Segmentados", "850", "=", "/µL")));
+    when(labAlertRepository.findByDocumentIdAndStatusInOrderByCreatedAtDescIdDesc(
+        eq(document.getId()), any())).thenReturn(List.of());
+    when(labAlertRepository
+        .existsByPatientIdAndRuleCodeAndValueNumericAndComparatorAndUnitAndResultDateAndStatusInAndDocumentIdNot(
+            any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(true);
+
+    service.reconcileDocument(document, AtorTipo.PACIENTE, patient.getUser().getId());
+    verify(labAlertRepository, never()).saveAndFlush(any());
   }
 
   private LabAlert alert(LabAlertStatus status, String value) {

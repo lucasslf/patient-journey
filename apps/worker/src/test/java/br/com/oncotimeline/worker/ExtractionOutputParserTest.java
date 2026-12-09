@@ -139,4 +139,14 @@ class ExtractionOutputParserTest {
     assertTrue(extraction.labResults().stream()
         .anyMatch(r -> r.parameterCode().equals("platelets")));
   }
+
+  @Test
+  void partialLegibilityAndImplausibleValueAreVisibleInObjectiveData() {
+    String json = HEMOGRAMA
+        .replace("\"legibility\": \"clear\"", "\"legibility\": \"partial\"")
+        .replace("\"value\": \"850\"", "\"value\": \"0\"");
+    ParsedExtraction extraction = parser.parse(json);
+    assertTrue(extraction.objectiveDataJson().contains("Leitura parcial"));
+    assertTrue(extraction.objectiveDataJson().contains("Valor a conferir"));
+  }
 }

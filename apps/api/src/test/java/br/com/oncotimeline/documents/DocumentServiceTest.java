@@ -341,7 +341,7 @@ class DocumentServiceTest {
     assertEquals("platelets", saved.get(2).getParameterCode());
     verify(labAlertService).reconcileDocument(
         eq(document), eq(br.com.oncotimeline.domain.AtorTipo.PACIENTE),
-        eq(patient.getUser().getId()));
+        eq(patient.getUser().getId()), eq(true));
     assertEquals(new BigDecimal("19500"), saved.get(2).getValueNumeric());
   }
 

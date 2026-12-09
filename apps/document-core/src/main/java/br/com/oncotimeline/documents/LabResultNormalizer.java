@@ -185,6 +185,11 @@ public class LabResultNormalizer {
       throw invalid("Informe o valor do resultado laboratorial.");
     }
 
+    // M8: a negative count/concentration is a misread, never a result.
+    // Lenient extraction salvages it as text; strict correction rejects it.
+    if (LabPlausibility.isNegativeImplausible(parameterCode, value)) {
+      throw invalid("Valor laboratorial negativo implausível; confira o documento original.");
+    }
     UnitConversion conversion = unitConversion(parameterCode, originalUnit);
     if (value != null) {
       value = convert(value, conversion);

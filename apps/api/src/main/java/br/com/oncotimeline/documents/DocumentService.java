@@ -293,7 +293,8 @@ public class DocumentService {
     document.setPatientConfirmedAt(Instant.now());
     document.setStatus(DocumentStatus.CONFIRMED);
     documentRepository.save(document);
-    labAlertService.reconcileDocument(document, AtorTipo.PACIENTE, patientUserId);
+    labAlertService.reconcileDocument(document, AtorTipo.PACIENTE, patientUserId,
+        request.labResults() != null);
     audit(AtorTipo.PACIENTE, patientUserId, "document.extraction_confirmed", document,
         Map.of("changedFields", changed, "clinicalDataChanged", clinicalDataChanged));
     return patientDocument(document);
@@ -377,7 +378,8 @@ public class DocumentService {
     document.setDoctorValidatedAt(Instant.now());
     document.setDoctorValidatedBy(doctor);
     documentRepository.save(document);
-    labAlertService.reconcileDocument(document, AtorTipo.MEDICO, doctorUserId);
+    labAlertService.reconcileDocument(document, AtorTipo.MEDICO, doctorUserId,
+        request.labResults() != null);
     audit(AtorTipo.MEDICO, doctorUserId, "document.doctor_validated", document,
         Map.of("changedFields", changed, "clinicalDataChanged", clinicalDataChanged));
     return doctorDocument(document);
@@ -646,6 +648,7 @@ public class DocumentService {
         document.getSizeBytes(),
         sanitizeObjectiveForPatient(parseJson(document.getObjectiveData())),
         labViews(document),
+        document.getExtractionLegibility(),
         document.getPatientConfirmedAt(),
         document.getCreatedAt(),
         document.getUpdatedAt());
@@ -709,6 +712,7 @@ public class DocumentService {
         document.isDoctorRelevant(),
         document.isIncludeInReport(),
         labAlertService.documentAlerts(document.getId()),
+        document.getExtractionLegibility(),
         document.getCreatedAt(),
         document.getUpdatedAt());
   }
