@@ -73,6 +73,9 @@ class TimelineReportServiceTest {
         doctorRepository, patientRepository, documentRepository, manualEventRepository,
         labResultRepository, reportRepository, new TimelineReportGenerator(objectMapper),
         new TimelineImageRenderer(), new TimelinePdfRenderer(), patientAccessGuard, auditService, objectMapper);
+    org.springframework.test.util.ReflectionTestUtils.setField(
+        service, "entityManager",
+        org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class));
     doctor = doctor();
     patient = patient(doctor);
   }
