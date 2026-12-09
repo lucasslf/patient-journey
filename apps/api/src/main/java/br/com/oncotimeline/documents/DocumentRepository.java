@@ -350,4 +350,79 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
       @Param("staleBefore") Instant staleBefore,
       @Param("pendingStatus") DocumentStatus pendingStatus,
       @Param("expiredStatus") DocumentStatus expiredStatus);
+
+  /**
+   * H8 reaper candidates: PROCESSING rows whose claim lease is stale
+   * (worker timed out / OOM / message lost) and QUEUED rows whose message
+   * should have been delivered long ago (lost or DLQ'd). Consent-active,
+   * non-deleting patients only: revoked rows wait for re-consent requeue.
+   */
+  @Query("""
+      select d from Document d join d.patient p
+      where p.deletionRequestedAt is null
+        and exists (
+          select c.id from ConsentRecord c
+          where c.patient = p and c.revogadoEm is null)
+        and ((d.status = :processingStatus
+              and (d.extractionClaimedAt is null
+                   or d.extractionClaimedAt < :processingStaleBefore))
+             or (d.status = :queuedStatus
+                 and (d.queuedAt is null or d.queuedAt < :queuedStaleBefore)))
+      order by d.updatedAt asc, d.id asc
+      """)
+  List<Document> findStaleExtractionCandidates(
+      @Param("processingStatus") DocumentStatus processingStatus,
+      @Param("queuedStatus") DocumentStatus queuedStatus,
+      @Param("processingStaleBefore") Instant processingStaleBefore,
+      @Param("queuedStaleBefore") Instant queuedStaleBefore,
+      Pageable pageable);
+
+  /** Atomically requeues one stale row; exactly one reaper wins. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.status = :queuedStatus,
+          d.queuedAt = :now,
+          d.extractionClaimToken = null,
+          d.extractionClaimedAt = null
+      where d.id = :documentId
+        and d.extractionAttempts < :maxAttempts
+        and ((d.status = :processingStatus
+              and (d.extractionClaimedAt is null
+                   or d.extractionClaimedAt < :processingStaleBefore))
+             or (d.status = :queuedStatus
+                 and (d.queuedAt is null or d.queuedAt < :queuedStaleBefore)))
+      """)
+  int claimStaleExtractionRequeue(
+      @Param("documentId") UUID documentId,
+      @Param("now") Instant now,
+      @Param("processingStaleBefore") Instant processingStaleBefore,
+      @Param("queuedStaleBefore") Instant queuedStaleBefore,
+      @Param("maxAttempts") int maxAttempts,
+      @Param("processingStatus") DocumentStatus processingStatus,
+      @Param("queuedStatus") DocumentStatus queuedStatus);
+
+  /** Terminal failure for a stale row that exhausted its attempts. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("""
+      update Document d
+      set d.status = :failedStatus,
+          d.extractionError = :errorMessage,
+          d.extractionClaimToken = null,
+          d.extractionClaimedAt = null
+      where d.id = :documentId
+        and d.status = :processingStatus
+        and d.extractionAttempts >= :maxAttempts
+        and (d.extractionClaimedAt is null
+             or d.extractionClaimedAt < :processingStaleBefore)
+      """)
+  int failStaleExtraction(
+      @Param("documentId") UUID documentId,
+      @Param("errorMessage") String errorMessage,
+      @Param("processingStaleBefore") Instant processingStaleBefore,
+      @Param("maxAttempts") int maxAttempts,
+      @Param("processingStatus") DocumentStatus processingStatus,
+      @Param("failedStatus") DocumentStatus failedStatus);
 }

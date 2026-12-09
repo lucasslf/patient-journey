@@ -70,6 +70,41 @@ Criar na AWS uma role com:
   Model access / Marketplace, se exigido).
 - Anotar o ARN e colocar no secret `AWS_DEPLOY_ROLE_ARN`.
 
+### 3.1 Split de roles staging × produção (H7, adversarial 2026-12-08)
+
+O workflow já separa build (sem credenciais) de deploy e assume roles
+distintas por environment, com fallback temporário para o secret legado
+`AWS_DEPLOY_ROLE_ARN`. Para completar o split **na AWS/GitHub** (mudança
+live, feita pelo dono da conta — não é feita por PR):
+
+1. Criar duas roles OIDC: `github-patient-journey-deploy-staging` e
+   `github-patient-journey-deploy-production`, provedor
+   `token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+2. Trust policy de cada uma restrita ao environment correspondente:
+   `sub = repo:lucasslf/patient-journey:environment:staging` (resp.
+   `:environment:production`) — sem wildcard de ref/branch.
+3. Política de permissões de cada role escopada aos recursos do seu
+   ambiente (prefixo `oncotimeline-staging-*` resp.
+   `oncotimeline-production-*`; state: só a chave
+   `staging/terraform.tfstate` resp. `production/terraform.tfstate` no
+   bucket `oncotimeline-terraform-state` + lock correspondente), incluindo
+   as adições codificadas em `infra/iam/github-deploy-policy-additions.json`
+   (Bedrock retenção é de conta — manter nas duas ou só em staging, já que
+   o job de staging roda antes; event source mappings/origin policies só
+   onde o Terraform do ambiente os gerencia).
+4. GitHub: criar o environment `staging` (sem revisores; ele existe para
+   escopar secret + claim OIDC) e cadastrar os secrets de environment
+   `AWS_STAGING_DEPLOY_ROLE_ARN` (em `staging`) e
+   `AWS_PRODUCTION_DEPLOY_ROLE_ARN` (em `production`). Manter revisores
+   obrigatórios em `production`.
+5. Após um deploy de staging verde com a role nova, remover o secret de
+   repositório `AWS_DEPLOY_ROLE_ARN` e a role única antiga; remover então
+   o fallback `|| secrets.AWS_DEPLOY_ROLE_ARN` do workflow.
+
+Até o passo 5, staging e produção ainda compartilham a role legada — o
+isolamento build×credencial já vale, o split de blast radius entre
+ambientes só vale após os passos acima.
+
 ## 4. Primeiro deploy (staging)
 
 ```bash

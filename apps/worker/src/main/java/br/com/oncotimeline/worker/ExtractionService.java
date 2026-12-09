@@ -45,11 +45,19 @@ public class ExtractionService {
     UUID claimToken = UUID.randomUUID();
     DocumentStore.Claim claim = store.claim(documentId, claimToken);
     switch (claim.outcome()) {
-      case ALREADY_DONE, IN_PROGRESS, NOT_READY, NOT_FOUND, BLOCKED_BY_PRIVACY -> {
-        // Duplicate delivery, a peer worker holds the lease, or a poison
-        // message: deleting the message is correct in every case. If the
-        // lease holder dies, its own message redelivers after the
-        // visibility timeout and reclaims the stale lease.
+      case IN_PROGRESS -> {
+        // H8: a peer holds a fresh lease, but deleting this message could
+        // strand the document if that peer dies after its own message was
+        // consumed (e.g. re-consent requeue during a live lease). Throw so
+        // SQS redelivers after the visibility timeout (900s > 300s lease):
+        // by then the document is done, blocked, or reclaimable.
+        throw new IllegalStateException(
+            "Extraction already in progress; redeliver document=" + documentId);
+      }
+      case ALREADY_DONE, NOT_READY, NOT_FOUND, BLOCKED_BY_PRIVACY -> {
+        // Duplicate delivery or a poison message: deleting is correct.
+        // BLOCKED_BY_PRIVACY is re-enqueued by re-consent (and the API
+        // reaper only requeues consent-active stale rows).
         System.out.println("extraction skipped document=" + documentId
             + " outcome=" + claim.outcome());
         return;
@@ -78,11 +86,19 @@ public class ExtractionService {
         metadata.put("outputTokens", output.outputTokens());
       }
       if (!store.complete(document, claimToken, extraction, metadata)) {
-        System.out.println("extraction lease lost document=" + documentId);
+        // H8: lease lost or consent revoked mid-flight. Nothing was
+        // written; throw so the message redelivers instead of being
+        // deleted with the document stranded in PROCESSING. Redelivery
+        // resolves to ALREADY_DONE / BLOCKED_BY_PRIVACY / a fresh claim.
+        throw new IllegalStateException(
+            "Extraction lease lost on complete; redeliver document=" + documentId);
       }
     } catch (ExtractionFailure failure) {
-      store.fail(document, claimToken, failure.getMessage(),
-          Map.of("errorCode", failure.code()));
+      if (!store.fail(document, claimToken, failure.getMessage(),
+          Map.of("errorCode", failure.code()))) {
+        throw new IllegalStateException(
+            "Extraction lease lost on fail; redeliver document=" + documentId);
+      }
     } catch (RuntimeException e) {
       if (receiveCount >= maxReceiveCount) {
         try {

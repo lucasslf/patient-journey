@@ -77,6 +77,10 @@ jobs:
       # apply time (staging outage 2026-12-08); validate cannot catch it.
       - name: guard CloudFront forwarded headers
         run: python3 infra/terraform/scripts/check-cloudfront-forwarded-headers.py
+      # H7: build code (mvn/npm/docker) must never run in a job that can
+      # obtain AWS credentials; credentialed jobs need an environment gate.
+      - name: guard deploy credential isolation
+        run: python3 infra/terraform/scripts/check-deploy-credentials.py
       # Deploy-role additions that were once added by hand in IAM must stay
       # codified (Bedrock retention, Lambda event source mappings,
       # CloudFront origin request policies) and must not silently widen.
@@ -239,6 +243,7 @@ jobs:
           bash db/tests/test-0009.sh
           bash db/tests/test-0010.sh
           bash db/tests/test-0011.sh
+          bash db/tests/test-0012.sh
 
   openapi:
     name: openapi

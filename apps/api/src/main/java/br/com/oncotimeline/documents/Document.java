@@ -121,6 +121,15 @@ public class Document {
   @Column(name = "include_in_report", nullable = false)
   private boolean includeInReport;
 
+  @Column(name = "extraction_claim_token")
+  private UUID extractionClaimToken;
+
+  @Column(name = "extraction_claimed_at")
+  private Instant extractionClaimedAt;
+
+  @Column(name = "extraction_attempts", nullable = false)
+  private int extractionAttempts;
+
   @Column(name = "enqueue_claim_token")
   private UUID enqueueClaimToken;
 
