@@ -16,7 +16,10 @@ import {
   formatLabAlertValue,
   labAlertBadgeLabel,
   labDraftFromResult,
+  MAX_POLL_ATTEMPTS,
   objectiveDraftFromData,
+  pollingDelayMs,
+  shouldStopPolling,
 } from "../lib/clinical.ts";
 
 class MemoryStorage implements SessionStorageLike {
@@ -445,4 +448,10 @@ test("discharge and relink send explicit confirmation", async () => {
   ]);
   assert.equal(calls[1].init?.body, JSON.stringify({ confirm: true }));
   assert.equal(calls[2].init?.body, JSON.stringify({ confirm: true }));
+});
+
+test("doctor polling is bounded with backoff", () => {
+  assert.equal(pollingDelayMs(0), 2000);
+  assert.equal(pollingDelayMs(20), 15000);
+  assert.equal(shouldStopPolling(MAX_POLL_ATTEMPTS), true);
 });

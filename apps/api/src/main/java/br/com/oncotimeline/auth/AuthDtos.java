@@ -50,7 +50,8 @@ public final class AuthDtos {
         UUID id,
         PapelUsuario papel,
         String nome,
-        UUID patientId) {
+        UUID patientId,
+        boolean mustChangePassword) {
     }
   }
 }

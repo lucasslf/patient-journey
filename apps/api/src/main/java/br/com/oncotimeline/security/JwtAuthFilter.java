@@ -35,18 +35,34 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     String header = request.getHeader("Authorization");
     if (header != null && header.startsWith("Bearer ")) {
       String token = header.substring("Bearer ".length());
+      UserPrincipal principal = null;
       try {
         Claims claims = jwtService.parseClaims(token);
-        UserPrincipal principal = new UserPrincipal(
+        principal = new UserPrincipal(
             jwtService.extractUserId(claims),
             jwtService.extractPapel(claims),
             jwtService.extractPatientId(claims));
+      } catch (Exception e) {
+        // Token inválido ou expirado: segue anônimo; o endpoint decide (401).
+        SecurityContextHolder.clearContext();
+      }
+      if (principal != null) {
         // Deletion request deactivates the user. Checking the account here
         // revokes already-issued access tokens immediately instead of
         // letting them live until JWT expiry.
-        boolean active = userRepository.findById(principal.getUserId())
-            .map(user -> user.isAtivo() && user.getPapel() == principal.getPapel())
-            .orElse(false);
+        var account = userRepository.findById(principal.getUserId()).orElse(null);
+        boolean active = account != null && account.isAtivo()
+            && account.getPapel() == principal.getPapel();
+        if (active && account.isMustChangePassword()
+            && !isAllowedWhilePasswordChangeRequired(request)) {
+          SecurityContextHolder.clearContext();
+          response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+          response.setContentType("application/json;charset=UTF-8");
+          response.getWriter().write(
+              "{\"erro\":{\"codigo\":\"password_change_required\","
+                  + "\"mensagem\":\"Troque a senha inicial antes de continuar.\"}}");
+          return;
+        }
         if (active) {
           var authentication = new UsernamePasswordAuthenticationToken(
               principal, null, principal.getAuthorities());
@@ -54,11 +70,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         } else {
           SecurityContextHolder.clearContext();
         }
-      } catch (Exception e) {
-        // Token inválido ou expirado: segue anônimo; o endpoint decide (401).
-        SecurityContextHolder.clearContext();
       }
     }
     filterChain.doFilter(request, response);
+  }
+
+  static boolean isAllowedWhilePasswordChangeRequired(HttpServletRequest request) {
+    String path = request.getRequestURI();
+    return path.endsWith("/auth/password")
+        || path.endsWith("/auth/logout")
+        || path.endsWith("/auth/refresh")
+        || path.endsWith("/health");
   }
 }

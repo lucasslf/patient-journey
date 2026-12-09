@@ -23,6 +23,7 @@ module "rds" {
   db_username           = var.db_username
   instance_class        = var.db_instance_class
   backup_retention_days = var.db_backup_retention_days
+  multi_az              = var.db_multi_az
   deletion_protection   = var.db_deletion_protection
 }
 

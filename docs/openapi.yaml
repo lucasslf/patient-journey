@@ -2095,6 +2095,11 @@ components:
               type: string
               format: uuid
               description: Presente apenas quando papel = paciente.
+            mustChangePassword:
+              type: boolean
+              description: >-
+                True for operator-seeded accounts; API then allows only
+                password change, logout, refresh, and health until replaced.
     Convite:
       type: object
       required: [id, status, expiraEm, criadoEm]

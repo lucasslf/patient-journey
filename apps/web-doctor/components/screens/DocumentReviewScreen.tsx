@@ -20,6 +20,7 @@ import {
   labDraftFromResult,
   objectiveDraftFromData,
   pollingDelayMs,
+  shouldStopPolling,
   STATUS_LABELS,
   type DoctorOnlyDraft,
   type LabResultDraft,
@@ -48,6 +49,10 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
   const [savingFlags, setSavingFlags] = useState(false);
   const [savingAlertId, setSavingAlertId] = useState<string | null>(null);
   const [preservedEdits, setPreservedEdits] = useState(false);
+  const [pollError, setPollError] = useState(false);
+  const [pollStopped, setPollStopped] = useState(false);
+  const [pollCycle, setPollCycle] = useState(0);
+  const pollAttemptRef = useRef(0);
   const baselineRef = useRef<string | null>(null);
   const draftRef = useRef<string | null>(null);
 
@@ -141,32 +146,42 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (!document || !isProcessingStatus(document.status)) return;
     let cancelled = false;
-    let attempt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
         const loaded = await doctorApi().getDocument(documentId);
         if (cancelled) return;
+        setPollError(false);
         applyDocument(loaded, true);
         if (isProcessingStatus(loaded.status)) {
-          attempt += 1;
-          timer = setTimeout(poll, pollingDelayMs(attempt));
+          pollAttemptRef.current += 1;
+          if (shouldStopPolling(pollAttemptRef.current)) {
+            setPollStopped(true);
+          } else {
+            timer = setTimeout(poll, pollingDelayMs(pollAttemptRef.current));
+          }
         } else {
           await loadDownload(loaded).catch(() => undefined);
         }
       } catch {
         if (!cancelled) {
-          attempt += 1;
-          timer = setTimeout(poll, pollingDelayMs(attempt));
+          // Visible bounded retry instead of swallowing poll errors (M23).
+          setPollError(true);
+          pollAttemptRef.current += 1;
+          if (shouldStopPolling(pollAttemptRef.current)) {
+            setPollStopped(true);
+          } else {
+            timer = setTimeout(poll, pollingDelayMs(pollAttemptRef.current));
+          }
         }
       }
     };
-    timer = setTimeout(poll, pollingDelayMs(0));
+    timer = setTimeout(poll, pollingDelayMs(pollAttemptRef.current));
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [applyDocument, document, documentId, loadDownload]);
+  }, [applyDocument, document, documentId, loadDownload, pollCycle]);
 
   async function handleValidate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -321,9 +336,29 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
             </section>
           ) : null}
           {isProcessingStatus(document.status) ? (
-            <p className="notice" role="status">
-              Documento em leitura. Esta tela atualiza automaticamente.
-            </p>
+            <div className="notice" role="status">
+              <p>
+                {pollStopped
+                  ? "A leitura está demorando mais que o esperado e a atualização automática parou."
+                  : pollError
+                    ? "Não foi possível atualizar agora. Tentaremos de novo automaticamente por alguns minutos."
+                    : "Documento em leitura. Esta tela atualiza automaticamente por alguns minutos."}
+              </p>
+              {pollStopped ? (
+                <button
+                  className="button button-secondary button-small"
+                  type="button"
+                  onClick={() => {
+                    pollAttemptRef.current = 0;
+                    setPollStopped(false);
+                    setPollError(false);
+                    setPollCycle((cycle) => cycle + 1);
+                  }}
+                >
+                  Verificar novamente
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           <div className="review-grid">

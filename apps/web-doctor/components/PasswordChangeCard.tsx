@@ -4,7 +4,13 @@ import { useState, type FormEvent } from "react";
 import { doctorApi } from "../lib/api";
 import { ErrorNotice } from "./AppShell";
 
-export function PasswordChangeCard() {
+export function PasswordChangeCard({
+  forced = false,
+  onChanged,
+}: {
+  forced?: boolean;
+  onChanged?: () => void;
+}) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -36,6 +42,7 @@ export function PasswordChangeCard() {
       setNewPassword("");
       setConfirmation("");
       setChanged(true);
+      onChanged?.();
     } catch (caught) {
       setError(caught);
     } finally {
@@ -46,6 +53,12 @@ export function PasswordChangeCard() {
   return (
     <section className="card" aria-labelledby="password-change-title">
       <h2 id="password-change-title">Alterar senha</h2>
+      {forced ? (
+        <p className="notice" role="alert">
+          Esta conta foi criada com uma senha inicial conhecida pelo operador.
+          Troque a senha agora; o acesso clínico fica bloqueado até a troca.
+        </p>
+      ) : null}
       <p className="muted">
         Use pelo menos 12 caracteres. Ao alterar, outras sessões serão
         encerradas e será preciso entrar novamente nelas com a nova senha.

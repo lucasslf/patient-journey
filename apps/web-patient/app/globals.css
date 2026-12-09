@@ -511,3 +511,20 @@ progress {
   padding-top: 1rem;
   border-top: 1px solid var(--border);
 }
+
+.document-preview {
+  width: 100%;
+  min-height: 420px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.document-image {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin-inline: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}

@@ -14,7 +14,10 @@ import {
   isDoctorOnlyObjectiveName,
   objectiveDisplayEntries,
   objectiveDraftFromData,
+  insertAt,
+  MAX_POLL_ATTEMPTS,
   pollingDelayMs,
+  shouldStopPolling,
   validateUploadFile,
 } from "../lib/documents.ts";
 
@@ -303,6 +306,13 @@ test("polling delay backs off and caps", () => {
   assert.equal(pollingDelayMs(0), 2000);
   assert.equal(pollingDelayMs(2), 8000);
   assert.equal(pollingDelayMs(20), 15000);
+  assert.equal(shouldStopPolling(MAX_POLL_ATTEMPTS - 1), false);
+  assert.equal(shouldStopPolling(MAX_POLL_ATTEMPTS), true);
+});
+
+test("undo reinserts removed draft rows at original position", () => {
+  assert.deepEqual(insertAt(["a", "c"], 1, "b"), ["a", "b", "c"]);
+  assert.deepEqual(insertAt(["a"], 99, "b"), ["a", "b"]);
 });
 
 import {

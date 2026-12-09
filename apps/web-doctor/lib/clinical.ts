@@ -91,6 +91,14 @@ export function pollingDelayMs(attempt: number): number {
   return Math.min(15_000, 2_000 * 2 ** Math.max(0, attempt));
 }
 
+// Bounded auto-refresh (M23): ~12 minutes at the capped delay, then the UI
+// stops promising automatic updates and offers a manual retry instead.
+export const MAX_POLL_ATTEMPTS = 48;
+
+export function shouldStopPolling(attempt: number): boolean {
+  return attempt >= MAX_POLL_ATTEMPTS;
+}
+
 export function formatDate(value: string | null): string {
   if (!value) return "Data não informada";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);

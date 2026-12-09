@@ -226,6 +226,7 @@ public class AuthService {
     attemptLimiter.release(reservation);
     attemptLimiter.reset(List.of(AuthAttemptLimiter.passwordChangeUser(user.getId())));
     user.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+    user.setMustChangePassword(false);
     userRepository.save(user);
     refreshTokenRepository.revokeAllForUser(user.getId(), Instant.now());
     IssuedSession session = issueTokens(user);
@@ -272,7 +273,7 @@ public class AuthService {
     AuthDtos.TokenResponse response = new AuthDtos.TokenResponse(
         accessToken, "Bearer", expiraEm,
         new AuthDtos.TokenResponse.UsuarioResumo(user.getId(), user.getPapel(), nome,
-            patientId));
+            patientId, user.isMustChangePassword()));
     return new IssuedSession(response, refreshPlain);
   }
 
