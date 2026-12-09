@@ -23,8 +23,11 @@ DECLARE
     vagas_ocupadas INT;
     consuming_invite_id TEXT;
 BEGIN
-    -- A discharged patient does not occupy a slot.
-    IF TG_TABLE_NAME = 'patients' AND NEW.discharged_at IS NOT NULL THEN
+    -- A discharged patient does not occupy a slot. Read via to_jsonb:
+    -- NEW.discharged_at would error on invite_tokens rows, which have no
+    -- such field, even behind the TG_TABLE_NAME check.
+    IF TG_TABLE_NAME = 'patients'
+       AND (to_jsonb(NEW) ->> 'discharged_at') IS NOT NULL THEN
         RETURN NEW;
     END IF;
 
