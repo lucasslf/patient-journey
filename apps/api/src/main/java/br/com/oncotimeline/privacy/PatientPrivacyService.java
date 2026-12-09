@@ -229,18 +229,25 @@ public class PatientPrivacyService {
       consent.setTextoHash(request.textoHash());
       consent.setConcedidoEm(Instant.now());
       consentRecordRepository.saveAndFlush(consent);
-      List<UUID> requeueIds = documentRepository
+      // Fetch one past the cap so truncation is visible in audit instead
+      // of silent (H8); the stale-extraction reaper picks up the rest.
+      List<UUID> requeueCandidates = documentRepository
           .findByPatientIdAndStatusInOrderByCreatedAtAscIdAsc(
               patient.getId(),
               List.of(DocumentStatus.RECEIVED, DocumentStatus.QUEUED,
                   DocumentStatus.PROCESSING),
-              PageRequest.of(0, MAX_EXPORT_DOCUMENTS))
+              PageRequest.of(0, MAX_EXPORT_DOCUMENTS + 1))
           .stream().map(Document::getId).toList();
+      boolean requeueTruncated = requeueCandidates.size() > MAX_EXPORT_DOCUMENTS;
+      List<UUID> requeueIds = requeueTruncated
+          ? requeueCandidates.subList(0, MAX_EXPORT_DOCUMENTS)
+          : requeueCandidates;
       auditService.registrar(AtorTipo.PACIENTE, patientUserId,
           "consentimento.concedido", "consentimento", consent.getId().toString(),
           patient, Map.of(
               "termVersion", consent.getVersaoTermo(), "reconsent", true,
-              "requeuedDocumentCount", requeueIds.size()),
+              "requeuedDocumentCount", requeueIds.size(),
+              "requeueTruncated", requeueTruncated),
           AuditResultado.OK);
       // Enqueue only after consent commits; otherwise the worker privacy
       // guard could consume the message before it can see active consent.

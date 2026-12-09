@@ -67,6 +67,7 @@ public class JdbcDocumentStore implements DocumentStore {
           UPDATE documents
              SET status = 'PROCESSING',
                  extraction_started_at = now(),
+                 extraction_attempts = extraction_attempts + 1,
                  extraction_error = NULL,
                  extraction_claim_token = ?,
                  extraction_claimed_at = now()

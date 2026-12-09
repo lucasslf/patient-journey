@@ -1,12 +1,16 @@
 # Deploy — roda em push para main.
-# Staging aplica e publica automaticamente. Produção é protegida pelo
-# GitHub Environment `production` (configurar revisores obrigatórios em
-# Settings > Environments > production — esse é o "gated" do plano).
+# Staging aplica e publica automaticamente (environment `staging`).
+# Produção é protegida pelo GitHub Environment `production` (revisores
+# obrigatórios em Settings > Environments > production).
 #
-# Pré-requisitos (ver docs/deploy.md): role OIDC na AWS (secret
-# AWS_DEPLOY_ROLE_ARN), conta (secret AWS_ACCOUNT_ID) e e-mail de alertas
-# (variable ALERT_EMAIL). O bucket de state do Terraform precisa existir
-# (bootstrap, docs/deploy.md).
+# H7 (adversarial review 2026-12-08): build code (Maven plugins, npm
+# scripts, Dockerfiles) runs ONLY in credential-free build jobs — no AWS
+# credentials, no id-token permission. Artifacts (worker.zip, image tars,
+# PWA out/) cross to the credentialed jobs, which never build. Staging and
+# production assume separate roles (environment secrets
+# AWS_STAGING_DEPLOY_ROLE_ARN / AWS_PRODUCTION_DEPLOY_ROLE_ARN; the legacy
+# repo secret AWS_DEPLOY_ROLE_ARN is only a migration fallback — see
+# docs/deploy.md §3 for the exact live IAM/OIDC split).
 name: Deploy
 
 on:
@@ -14,7 +18,6 @@ on:
     branches: [main]
 
 permissions:
-  id-token: write
   contents: read
 
 env:
@@ -23,18 +26,16 @@ env:
 
 jobs:
 
-  terraform-staging:
-    name: terraform (staging)
+  # ------------------------------------------------------------------
+  # Build jobs: NO AWS credentials, NO id-token. Compromised build code
+  # gets an empty runner.
+  # ------------------------------------------------------------------
+
+  build-worker:
+    name: build worker (sem credenciais)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra/terraform/envs/staging
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,6 +44,88 @@ jobs:
       - name: build do worker de extração (worker.zip)
         working-directory: apps
         run: mvn -B -ntp package -DskipTests -pl worker -am
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-zip
+          path: apps/worker/dist/worker.zip
+          if-no-files-found: error
+
+  build-api-image:
+    name: build imagem api (sem credenciais)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build da imagem da API
+        working-directory: apps
+        run: docker build -f api/Dockerfile -t oncotimeline-api:${{ github.sha }} .
+      - run: docker save oncotimeline-api:${{ github.sha }} -o /tmp/api-image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-image
+          path: /tmp/api-image.tar
+          if-no-files-found: error
+
+  build-web-image:
+    name: build imagem web (sem credenciais)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build da imagem da web do médico
+        working-directory: apps/web-doctor
+        run: docker build -t oncotimeline-web-doctor:${{ github.sha }} .
+      - run: docker save oncotimeline-web-doctor:${{ github.sha }} -o /tmp/web-image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-image
+          path: /tmp/web-image.tar
+          if-no-files-found: error
+
+  build-pwa:
+    name: build pwa paciente (sem credenciais)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web-patient
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web-patient/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa-out
+          path: apps/web-patient/out
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # Staging: credenciais só aqui em diante, sem nenhum build.
+  # ------------------------------------------------------------------
+
+  terraform-staging:
+    name: terraform (staging)
+    needs: build-worker
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-zip
+          path: apps/worker/dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
       - name: Bedrock sem retenção de dados (data_retention_mode=none)
         # Configuração da CONTA na região (vale também para produção, que
         # compartilha a conta): nenhum prompt/resposta é gravado nem
@@ -76,43 +159,59 @@ jobs:
 
   deploy-api-staging:
     name: api (staging)
-    needs: terraform-staging
+    needs: [terraform-staging, build-api-image]
     runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-image
+          path: /tmp
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - name: build + push da imagem da API
-        working-directory: apps
+      - name: push da imagem da API (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
         run: |
-          docker build -f api/Dockerfile -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker load -i /tmp/api-image.tar
+          docker tag oncotimeline-api:${{ github.sha }} "$ECR:latest"
+          docker tag oncotimeline-api:${{ github.sha }} "$ECR:${{ github.sha }}"
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 
   deploy-web-staging:
     name: web (staging)
-    needs: terraform-staging
+    needs: [terraform-staging, build-web-image]
     runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-image
+          path: /tmp
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - name: build + push da imagem da web do médico
-        working-directory: apps/web-doctor
+      - name: push da imagem da web do médico (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
         run: |
-          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker load -i /tmp/web-image.tar
+          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:latest"
+          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:${{ github.sha }}"
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 
@@ -121,22 +220,26 @@ jobs:
     # Single apply with BOTH images: applying with only one image
     # variable set destroys the other ECS service (empty image =
     # service not created).
-    needs: [terraform-staging, deploy-api-staging, deploy-web-staging]
+    needs: [terraform-staging, deploy-api-staging, deploy-web-staging, build-worker, build-pwa]
     runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-zip
+          path: apps/worker/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: pwa-out
+          path: apps/web-patient/out
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
-      - name: build do worker de extração (worker.zip)
-        working-directory: apps
-        run: mvn -B -ntp package -DskipTests -pl worker -am
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -161,10 +264,7 @@ jobs:
         working-directory: apps/web-patient
         env:
           PWA_BUCKET: ${{ needs.terraform-staging.outputs.pwa_bucket }}
-        run: |
-          npm ci
-          npm run build
-          aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
+        run: aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
       - name: invalida o cache do CloudFront (staging)
         working-directory: infra/terraform/envs/staging
         run: |
@@ -188,36 +288,32 @@ jobs:
           echo "API de staging não respondeu /api/health em 8 min"
           exit 1
 
+  # ------------------------------------------------------------------
+  # Produção: gate do environment + role própria, sem nenhum build.
+  # ------------------------------------------------------------------
+
   terraform-production:
     name: terraform (production)
-    needs: deploy-staging
+    needs: [deploy-staging, build-worker]
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: infra/terraform/envs/production
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-zip
+          path: apps/worker/dist
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
-      - name: build do worker de extração (worker.zip)
-        working-directory: apps
-        run: mvn -B -ntp package -DskipTests -pl worker -am
       - name: Bedrock sem retenção de dados (data_retention_mode=none)
-        # Configuração da CONTA na região (vale também para produção, que
-        # compartilha a conta): nenhum prompt/resposta é gravado nem
-        # compartilhado com o provedor do modelo. Sem recurso Terraform no
-        # provider atual; a role de deploy precisa de
-        # bedrock:PutAccountDataRetention + bedrock:GetAccountDataRetention.
-        # Falha o deploy se não conseguir confirmar — o worker não sobe sem
-        # zero-retenção.
         working-directory: .
         run: |
           aws bedrock put-account-data-retention --mode none --region "$AWS_REGION"
@@ -241,45 +337,59 @@ jobs:
 
   deploy-api-production:
     name: api (production)
-    needs: terraform-production
+    needs: [terraform-production, build-api-image]
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-image
+          path: /tmp
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - name: build + push da imagem da API
-        working-directory: apps
+      - name: push da imagem da API (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-production.outputs.api_ecr }}
         run: |
-          docker build -f api/Dockerfile -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker load -i /tmp/api-image.tar
+          docker tag oncotimeline-api:${{ github.sha }} "$ECR:latest"
+          docker tag oncotimeline-api:${{ github.sha }} "$ECR:${{ github.sha }}"
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 
   deploy-web-production:
     name: web (production)
-    needs: terraform-production
+    needs: [terraform-production, build-web-image]
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-image
+          path: /tmp
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - name: build + push da imagem da web do médico
-        working-directory: apps/web-doctor
+      - name: push da imagem da web do médico (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-production.outputs.web_ecr }}
         run: |
-          docker build -t "$ECR:latest" -t "$ECR:${{ github.sha }}" .
+          docker load -i /tmp/web-image.tar
+          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:latest"
+          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:${{ github.sha }}"
           docker push "$ECR:latest"
           docker push "$ECR:${{ github.sha }}"
 
@@ -288,14 +398,25 @@ jobs:
     # Single apply with BOTH images: applying with only one image
     # variable set destroys the other ECS service (empty image =
     # service not created).
-    needs: [terraform-production, deploy-api-production, deploy-web-production]
+    needs: [terraform-production, deploy-api-production, deploy-web-production, build-worker, build-pwa]
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-zip
+          path: apps/worker/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: pwa-out
+          path: apps/web-patient/out
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -321,10 +442,7 @@ jobs:
         working-directory: apps/web-patient
         env:
           PWA_BUCKET: ${{ needs.terraform-production.outputs.pwa_bucket }}
-        run: |
-          npm ci
-          npm run build
-          aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
+        run: aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
       - name: invalida o cache do CloudFront (production)
         working-directory: infra/terraform/envs/production
         run: |

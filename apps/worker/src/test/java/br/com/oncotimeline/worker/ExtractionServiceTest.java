@@ -124,6 +124,38 @@ class ExtractionServiceTest {
   }
 
   @Test
+  void inProgressRedeliversInsteadOfDeletingMessage() {
+    // H8: re-consent requeue during a live lease must not be eaten.
+    store.claim = DocumentStore.Claim.of(DocumentStore.ClaimOutcome.IN_PROGRESS);
+    extractor = parts -> {
+      throw new AssertionError("model must not be called while lease is held");
+    };
+
+    assertThrows(IllegalStateException.class, () -> service().process(DOCUMENT_ID, 1));
+  }
+
+  @Test
+  void completeReturningFalseRedeliversInsteadOfStranding() {
+    store.claim = new DocumentStore.Claim(
+        DocumentStore.ClaimOutcome.CLAIMED, document("image/png", TINY_PNG.length));
+    store.completeResult = false;
+    ExtractionService service = new ExtractionService(
+        store, document -> TINY_PNG, new ContentPreparer(), extractor,
+        new ExtractionOutputParser(), 5);
+
+    assertThrows(IllegalStateException.class, () -> service.process(DOCUMENT_ID, 1));
+  }
+
+  @Test
+  void failReturningFalseRedeliversInsteadOfStranding() {
+    store.claim = new DocumentStore.Claim(
+        DocumentStore.ClaimOutcome.CLAIMED, document("image/heic", 4));
+    store.failResult = false;
+
+    assertThrows(IllegalStateException.class, () -> service().process(DOCUMENT_ID, 1));
+  }
+
+  @Test
   void parsesBareUuidAndJsonBodies() {
     assertEquals(DOCUMENT_ID, ExtractionHandler.parseDocumentId(DOCUMENT_ID.toString()));
     assertEquals(DOCUMENT_ID, ExtractionHandler.parseDocumentId(
@@ -143,6 +175,8 @@ class ExtractionServiceTest {
     Map<String, Object> completedMetadata;
     String failureMessage;
     Map<String, Object> failureMetadata;
+    boolean completeResult = true;
+    boolean failResult = true;
     final List<UUID> claims = new ArrayList<>();
 
     @Override
@@ -156,7 +190,7 @@ class ExtractionServiceTest {
         ParsedExtraction extraction, Map<String, Object> auditMetadata) {
       completed = extraction;
       completedMetadata = auditMetadata;
-      return true;
+      return completeResult;
     }
 
     @Override
@@ -164,7 +198,7 @@ class ExtractionServiceTest {
         String safeErrorMessage, Map<String, Object> auditMetadata) {
       failureMessage = safeErrorMessage;
       failureMetadata = auditMetadata;
-      return true;
+      return failResult;
     }
   }
 }
