@@ -25,8 +25,8 @@ jobs:
       run:
         working-directory: apps/${{ matrix.app }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -44,7 +44,7 @@ jobs:
     # build roda em todo PR, sem push para o ECR.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: build da imagem da API
         # Contexto apps/: a API depende do módulo compartilhado document-core.
         # BuildKit cache mount no Dockerfile reduz downloads repetidos do
@@ -69,8 +69,8 @@ jobs:
     name: terraform
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.9.8
       # AWS rejects CloudFront-* headers in legacy forwarded_values at
@@ -85,23 +85,7 @@ jobs:
       # codified (Bedrock retention, Lambda event source mappings,
       # CloudFront origin request policies) and must not silently widen.
       - name: guard deploy-role policy additions
-        run: |
-          python3 - <<'PYEOF'
-          import json, sys
-          doc = json.load(open('infra/iam/github-deploy-policy-additions.json'))
-          sids = {st.get('Sid') for st in doc['Statement']}
-          required = {'BedrockDataRetention', 'LambdaEventSourceMappings',
-                      'CloudFrontOriginRequestPolicies',
-                      'CloudFrontListOriginRequestPolicies',
-                      'DescribeCloudFrontPrefixList'}
-          if sids != required:
-              print(f'statements {sorted(sids)} != {sorted(required)}'); sys.exit(1)
-          for st in doc['Statement']:
-              actions = st['Action'] if isinstance(st['Action'], list) else [st['Action']]
-              if any('*' in a for a in actions):
-                  print(f"wildcard action in {st['Sid']}"); sys.exit(1)
-          print('Deploy-role policy additions OK.')
-          PYEOF
+        run: python3 infra/iam/check-deploy-policy-additions.py
       - run: terraform fmt -check -recursive
         working-directory: infra/terraform
       - name: validate (raiz)
@@ -125,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: oncotimeline_test
@@ -148,8 +132,8 @@ jobs:
       TEST_DB_USER: postgres
       TEST_DB_PASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
@@ -204,7 +188,7 @@ jobs:
         run: kill "$(cat /tmp/api-smoke.pid)" 2>/dev/null || true
       - name: relatórios de teste (em caso de falha)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: surefire-reports
           path: |
@@ -217,7 +201,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: oncotimeline_test
@@ -231,7 +215,7 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/oncotimeline_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: testes comportamentais das migrações
         run: |
           bash db/tests/test-0001.sh
@@ -251,11 +235,11 @@ jobs:
     name: openapi
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
-      - run: pip install openapi-spec-validator pyyaml
+      - run: pip install openapi-spec-validator==0.9.0 pyyaml==6.0.4
       - name: valida docs/openapi.yaml
         run: |
           python -c "

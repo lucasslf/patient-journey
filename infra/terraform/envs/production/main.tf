@@ -40,13 +40,21 @@ variable "documents_cors_allowed_origins" {
   default     = []
 }
 
+variable "origin_verify_secret" {
+  description = "Shared secret CloudFront sends as X-Origin-Verify; ALB rejects requests without it. Empty disables (staging-safe until secret is set in the GitHub environment)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 module "patient_journey" {
   source = "../.."
 
-  environment = "production"
-  alert_email = var.alert_email
-  api_image   = var.api_image
-  web_image   = var.web_image
+  environment          = "production"
+  alert_email          = var.alert_email
+  api_image            = var.api_image
+  origin_verify_secret = var.origin_verify_secret
+  web_image            = var.web_image
 
   documents_cors_allowed_origins = var.documents_cors_allowed_origins
 

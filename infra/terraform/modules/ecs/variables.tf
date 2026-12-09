@@ -100,3 +100,10 @@ variable "auth_allowed_origins" {
   type        = list(string)
   default     = []
 }
+
+variable "origin_verify_secret" {
+  description = "Shared secret CloudFront sends as X-Origin-Verify; ALB rejects requests without it. Empty disables (staging-safe until secret is set in the GitHub environment)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

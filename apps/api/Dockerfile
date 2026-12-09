@@ -4,7 +4,7 @@
 #   docker build -f api/Dockerfile -t oncotimeline-api .
 # A imagem é publicada no ECR pelo CI (.github/workflows/deploy.yml).
 
-FROM maven:3.9-eclipse-temurin-21 AS builder
+FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS builder
 WORKDIR /app
 COPY pom.xml ./
 COPY document-core/pom.xml document-core/
@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp dependency:go-offline -pl ap
 COPY api/src api/src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests -pl api
 
-FROM eclipse-temurin:21-jre AS runner
+FROM eclipse-temurin:21-jre@sha256:deee19a121792ea973a52def16ed7c845f981a594df0d6a2720023b0d1ea256b AS runner
 WORKDIR /app
 RUN addgroup --system --gid 1001 app \
  && adduser --system --uid 1001 --ingroup app app

@@ -9,8 +9,8 @@
 # -----------------------------------------------------------------------------
 resource "aws_ecr_repository" "api" {
   name                 = "${var.project}-${var.environment}-api"
-  image_tag_mutability = "MUTABLE"
-  force_delete         = true
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
 
   image_scanning_configuration {
     scan_on_push = true
@@ -19,8 +19,8 @@ resource "aws_ecr_repository" "api" {
 
 resource "aws_ecr_repository" "web" {
   name                 = "${var.project}-${var.environment}-web-doctor"
-  image_tag_mutability = "MUTABLE"
-  force_delete         = true
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
 
   image_scanning_configuration {
     scan_on_push = true
@@ -126,6 +126,24 @@ resource "aws_iam_role_policy" "execution_secrets" {
   })
 }
 
+# Web execution role: pulls image + logs only. It must NOT read DB/JWT
+# secrets (only the API task definition references them).
+resource "aws_iam_role" "web_execution" {
+  name = "${var.project}-${var.environment}-web-execution"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+resource "aws_iam_role_policy_attachment" "web_execution" {
+  role       = aws_iam_role.web_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
 resource "aws_iam_role" "api_task" {
   name = "${var.project}-${var.environment}-api-task"
 
@@ -147,10 +165,10 @@ resource "aws_iam_role_policy" "api_task" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "S3DocumentosRelatorios"
+        Sid      = "S3Documentos"
         Action   = ["s3:GetObject", "s3:PutObject"]
         Effect   = "Allow"
-        Resource = ["${var.documents_bucket_arn}/*", "${var.reports_bucket_arn}/*"]
+        Resource = ["${var.documents_bucket_arn}/*"]
       },
       {
         Sid      = "S3PurgaDocumentos"
@@ -253,13 +271,28 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.web.arn
+  dynamic "default_action" {
+    for_each = var.origin_verify_secret == "" ? [1] : []
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.web.arn
+    }
+  }
+  dynamic "default_action" {
+    for_each = var.origin_verify_secret != "" ? [1] : []
+    content {
+      type = "fixed-response"
+      fixed_response {
+        content_type = "text/plain"
+        message_body = "Forbidden"
+        status_code  = "403"
+      }
+    }
   }
 }
 
 resource "aws_lb_listener_rule" "api" {
+  count        = var.origin_verify_secret == "" ? 1 : 0
   listener_arn = aws_lb_listener.http.arn
   priority     = 10
 
@@ -271,6 +304,47 @@ resource "aws_lb_listener_rule" "api" {
   condition {
     path_pattern {
       values = ["/api/*"]
+    }
+  }
+}
+
+# Origin authentication (M2): when origin_verify_secret is set, only
+# requests carrying CloudFront's X-Origin-Verify header reach a target
+# group; everything else hits the listener default 403. This stops other
+# CloudFront distributions (same prefix list) reaching the ALB directly.
+resource "aws_lb_listener_rule" "api_origin_auth" {
+  count        = var.origin_verify_secret != "" ? 1 : 0
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 5
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+  condition {
+    path_pattern { values = ["/api/*"] }
+  }
+  condition {
+    http_header {
+      http_header_name = "X-Origin-Verify"
+      values           = [var.origin_verify_secret]
+    }
+  }
+}
+resource "aws_lb_listener_rule" "web_origin_auth" {
+  count        = var.origin_verify_secret != "" ? 1 : 0
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 6
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+  condition {
+    path_pattern { values = ["/*"] }
+  }
+  condition {
+    http_header {
+      http_header_name = "X-Origin-Verify"
+      values           = [var.origin_verify_secret]
     }
   }
 }
@@ -305,7 +379,6 @@ resource "aws_ecs_task_definition" "api" {
       { name = "DB_PORT", value = "5432" },
       { name = "DB_NAME", value = var.db_name },
       { name = "S3_DOCUMENTS_BUCKET", value = var.documents_bucket_name },
-      { name = "S3_REPORTS_BUCKET", value = var.reports_bucket_name },
       { name = "SQS_EXTRACTION_QUEUE_URL", value = var.extraction_queue_url },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "JAVA_TOOL_OPTIONS", value = "-XX:MaxRAMPercentage=70.0" },
@@ -344,7 +417,7 @@ resource "aws_ecs_task_definition" "web" {
   network_mode             = "awsvpc"
   cpu                      = 256
   memory                   = 512
-  execution_role_arn       = aws_iam_role.execution.arn
+  execution_role_arn       = aws_iam_role.web_execution.arn
   task_role_arn            = aws_iam_role.web_task.arn
 
   container_definitions = jsonencode([{
