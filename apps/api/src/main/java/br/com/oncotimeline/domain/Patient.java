@@ -12,6 +12,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
@@ -29,6 +31,7 @@ import org.hibernate.type.SqlTypes;
  */
 @Entity
 @Table(name = "patients")
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
@@ -103,6 +106,15 @@ public class Patient {
   /** Lease timestamp for the idempotent purge job; stale leases can retry. */
   @Column(name = "purge_started_at")
   private Instant purgeStartedAt;
+
+  /**
+   * Optimistic-lock version. A stale writer (for example a clinical-profile
+   * update racing discharge or a deletion request) must fail with a conflict
+   * instead of writing its old discharge/deletion fields back.
+   */
+  @Version
+  @Column(name = "version", nullable = false)
+  private long version;
 
   @CreationTimestamp
   @Column(name = "criado_em", nullable = false, updatable = false)

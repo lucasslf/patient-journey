@@ -32,7 +32,8 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query("""
       update Patient p
-      set p.purgeStartedAt = :startedAt
+      set p.purgeStartedAt = :startedAt,
+          p.version = p.version + 1
       where p.id = :patientId
         and p.deletionRequestedAt is not null
         and p.purgeAfter <= :startedAt

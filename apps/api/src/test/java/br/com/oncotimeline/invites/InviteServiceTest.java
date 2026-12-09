@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -135,6 +136,71 @@ class InviteServiceTest {
 
     assertEquals("convite_nao_pendente", erro.getCodigo());
     assertEquals(409, erro.getStatus().value());
+  }
+
+  @Test
+  void reemitirConviteNaQuintaVagaRevogaAntesDeCriarNovo() {
+    Doctor doctor = doctor();
+    InviteToken antigo = pendingInvite(doctor);
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(doctorRepository.findByIdForUpdate(doctor.getId()))
+        .thenReturn(Optional.of(doctor));
+    when(inviteTokenRepository.findById(antigo.getId())).thenReturn(Optional.of(antigo));
+    // 4 patients + the pending invite being replaced = all 5 slots.
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(4L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
+        .thenReturn(1L);
+    when(inviteTokenRepository.saveAndFlush(any(InviteToken.class))).thenAnswer(invocation -> {
+      InviteToken token = invocation.getArgument(0);
+      if (token.getId() == null) {
+        token.setId(UUID.randomUUID());
+      }
+      return token;
+    });
+
+    InviteDtos.ConviteCriado criado =
+        inviteService.reemitirConvite(doctor.getUser().getId(), antigo.getId());
+
+    assertEquals(InviteStatus.REVOGADO, antigo.getStatus());
+    assertEquals(InviteStatus.PENDENTE, criado.status());
+    var order = inOrder(inviteTokenRepository);
+    order.verify(inviteTokenRepository).saveAndFlush(antigo);
+    order.verify(inviteTokenRepository).saveAndFlush(
+        org.mockito.ArgumentMatchers.argThat(
+            token -> token != antigo && token.getStatus() == InviteStatus.PENDENTE));
+  }
+
+  @Test
+  void reemitirConviteSemVagaAlemDoAntigoRetorna409SemRevogar() {
+    Doctor doctor = doctor();
+    InviteToken antigo = pendingInvite(doctor);
+    when(doctorRepository.findByUserId(doctor.getUser().getId()))
+        .thenReturn(Optional.of(doctor));
+    when(doctorRepository.findByIdForUpdate(doctor.getId()))
+        .thenReturn(Optional.of(doctor));
+    when(inviteTokenRepository.findById(antigo.getId())).thenReturn(Optional.of(antigo));
+    // Legacy over-capacity state: 5 patients plus this pending invite.
+    when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(5L);
+    when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
+        .thenReturn(1L);
+
+    ApiException erro = assertThrows(ApiException.class,
+        () -> inviteService.reemitirConvite(doctor.getUser().getId(), antigo.getId()));
+
+    assertEquals("limite_vagas", erro.getCodigo());
+    assertEquals(409, erro.getStatus().value());
+    assertEquals(InviteStatus.PENDENTE, antigo.getStatus());
+    verify(inviteTokenRepository, never()).saveAndFlush(any());
+  }
+
+  private static InviteToken pendingInvite(Doctor doctor) {
+    InviteToken invite = new InviteToken();
+    invite.setId(UUID.randomUUID());
+    invite.setDoctor(doctor);
+    invite.setStatus(InviteStatus.PENDENTE);
+    invite.setExpiraEm(Instant.now().plusSeconds(3600));
+    return invite;
   }
 
   private static Doctor doctor() {

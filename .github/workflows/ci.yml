@@ -238,6 +238,7 @@ jobs:
           bash db/tests/test-0008.sh
           bash db/tests/test-0009.sh
           bash db/tests/test-0010.sh
+          bash db/tests/test-0011.sh
 
   openapi:
     name: openapi

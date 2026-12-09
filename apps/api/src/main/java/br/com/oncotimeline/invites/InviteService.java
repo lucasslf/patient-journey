@@ -96,11 +96,25 @@ public class InviteService {
   public InviteDtos.ConviteCriado reemitirConvite(UUID doctorUserId, UUID inviteId) {
     Doctor doctor = lockDoctor(doctorUserId);
     InviteToken antigo = findOwnInvite(doctorUserId, inviteId);
+    if (antigo.getStatus() != InviteStatus.PENDENTE) {
+      throw new ApiException(HttpStatus.CONFLICT, "convite_nao_pendente",
+          "Só é possível revogar um convite pendente.");
+    }
+    // Reissue replaces the old invite in the same slot: it only needs a
+    // free slot beyond the one the old pending invite already occupies.
+    // At full capacity beyond that, refuse with 409 (rolling back, so the
+    // old invite stays pending) instead of letting the slot trigger 500.
+    long occupiedBeyondOld = vagasOcupadas(doctor.getId())
+        - (antigo.getExpiraEm().isAfter(Instant.now()) ? 1 : 0);
+    if (occupiedBeyondOld >= maxSlotsPerDoctor) {
+      throw new ApiException(HttpStatus.CONFLICT, "limite_vagas",
+          "Você já ocupa as 5 vagas do piloto.");
+    }
     revogar(antigo);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "convite.revogado", "convite",
         antigo.getId().toString(), null);
     InviteToken novo = newInvite(doctor);
-    inviteTokenRepository.save(novo);
+    inviteTokenRepository.saveAndFlush(novo);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "convite.criado", "convite",
         novo.getId().toString(), null);
     return InviteDtos.ConviteCriado.of(novo, linkPara(novo));
@@ -140,7 +154,9 @@ public class InviteService {
     }
     invite.setStatus(InviteStatus.REVOGADO);
     invite.setRevogadoEm(Instant.now());
-    inviteTokenRepository.save(invite);
+    // Flush now: on reissue the replacement insert's slot trigger must no
+    // longer count this invite as pending.
+    inviteTokenRepository.saveAndFlush(invite);
   }
 
   private Doctor lockDoctor(UUID doctorUserId) {
