@@ -23,6 +23,7 @@ import br.com.oncotimeline.domain.RefreshTokenRepository;
 import br.com.oncotimeline.domain.User;
 import br.com.oncotimeline.domain.UserRepository;
 import br.com.oncotimeline.security.JwtService;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,6 +71,14 @@ class AuthServiceTest {
         .thenReturn(Optional.of(doctor));
     lenient().when(jwtService.generateAccessToken(any(), any())).thenReturn("access-token");
     lenient().when(jwtService.getAccessValidityMinutes()).thenReturn(15L);
+    org.springframework.test.util.ReflectionTestUtils.setField(
+        service, "entityManager", org.mockito.Mockito.mock(EntityManager.class));
+    lenient().when(userRepository.findByIdForUpdate(patientUser.getId()))
+        .thenReturn(Optional.of(patientUser));
+    lenient().when(userRepository.findByIdForUpdate(doctorUser.getId()))
+        .thenReturn(Optional.of(doctorUser));
+    lenient().when(attemptLimiter.reserve(any()))
+        .thenReturn(new AuthAttemptLimiter.Reservation(java.util.List.of()));
   }
 
   private static User user(PapelUsuario papel) {
@@ -86,6 +95,7 @@ class AuthServiceTest {
     RefreshToken token = new RefreshToken();
     token.setId(UUID.randomUUID());
     token.setUser(user);
+    token.setFamilyId(UUID.randomUUID());
     token.setTokenHash(CryptoUtils.sha256Hex(plain));
     token.setExpiraEm(Instant.now().plusSeconds(3600));
     when(refreshTokenRepository.findByTokenHash(CryptoUtils.sha256Hex(plain)))
@@ -96,20 +106,37 @@ class AuthServiceTest {
   @Test
   void refreshRotatesAndRevokesThePresentedToken() {
     RefreshToken old = stored(patientUser, "old-refresh");
+    when(refreshTokenRepository.claimByTokenHash(
+        eq(CryptoUtils.sha256Hex("old-refresh")), any())).thenReturn(1);
     AuthService.IssuedSession session = service.refresh("old-refresh", PapelUsuario.PACIENTE);
-    assertNotNull(old.getRevogadoEm());
+    verify(refreshTokenRepository).claimByTokenHash(
+        eq(CryptoUtils.sha256Hex("old-refresh")), any());
     assertNotEquals("old-refresh", session.refreshPlain());
     assertEquals("access-token", session.response().accessToken());
     assertEquals(PapelUsuario.PACIENTE, session.response().usuario().papel());
   }
 
   @Test
-  void reusedRevokedRefreshIsRejected() {
+  void reusedRevokedRefreshIsRejectedAndRevokesFamily() {
     RefreshToken old = stored(patientUser, "old-refresh");
     old.setRevogadoEm(Instant.now());
+    // Atomic claim loses: token already revoked (rotated/logged out).
+    when(refreshTokenRepository.claimByTokenHash(
+        eq(CryptoUtils.sha256Hex("old-refresh")), any())).thenReturn(0);
     ApiException error = assertThrows(ApiException.class,
         () -> service.refresh("old-refresh", PapelUsuario.PACIENTE));
     assertEquals(401, error.getStatus().value());
+    // M11 reuse detection kills the successor in the same family.
+    verify(refreshTokenRepository).revokeFamily(eq(old.getFamilyId()), any());
+  }
+
+  @Test
+  void logoutWithRotatedTokenRevokesFamily() {
+    RefreshToken old = stored(patientUser, "old-refresh");
+    when(refreshTokenRepository.claimByTokenHash(
+        eq(CryptoUtils.sha256Hex("old-refresh")), any())).thenReturn(0);
+    service.logout("old-refresh");
+    verify(refreshTokenRepository).revokeFamily(eq(old.getFamilyId()), any());
   }
 
   @Test
@@ -121,9 +148,11 @@ class AuthServiceTest {
   @Test
   void roleMismatchRefreshRevokesTokenAndIsRejected() {
     RefreshToken doctorToken = stored(doctorUser, "doctor-refresh");
+    when(refreshTokenRepository.claimByTokenHash(
+        eq(CryptoUtils.sha256Hex("doctor-refresh")), any())).thenReturn(1);
     assertThrows(ApiException.class,
         () -> service.refresh("doctor-refresh", PapelUsuario.PACIENTE));
-    assertNotNull(doctorToken.getRevogadoEm());
+    verify(refreshTokenRepository).revokeFamily(eq(doctorToken.getFamilyId()), any());
   }
 
   @Test
@@ -134,7 +163,7 @@ class AuthServiceTest {
 
   @Test
   void changePasswordRevokesAllSessionsAndIssuesFreshOne() {
-    when(userRepository.findById(patientUser.getId())).thenReturn(Optional.of(patientUser));
+    when(userRepository.findByIdForUpdate(patientUser.getId())).thenReturn(Optional.of(patientUser));
     when(passwordEncoder.matches("senha-atual-123", "hash-atual")).thenReturn(true);
     when(passwordEncoder.encode("nova-senha-forte-456")).thenReturn("hash-novo");
     AuthService.IssuedSession session = service.changePassword(patientUser.getId(),
@@ -150,7 +179,7 @@ class AuthServiceTest {
 
   @Test
   void changePasswordRejectsWrongCurrentAndMismatchedConfirmation() {
-    when(userRepository.findById(patientUser.getId())).thenReturn(Optional.of(patientUser));
+    when(userRepository.findByIdForUpdate(patientUser.getId())).thenReturn(Optional.of(patientUser));
     when(passwordEncoder.matches("errada-123456", "hash-atual")).thenReturn(false);
     ApiException wrong = assertThrows(ApiException.class, () -> service.changePassword(
         patientUser.getId(),
@@ -177,12 +206,14 @@ class AuthServiceTest {
         new AuthDtos.LoginRequest("maria@example.com", "errada-123456"),
         "203.0.113.10"));
     assertEquals("credenciais_invalidas", error.getCodigo());
-    verify(attemptLimiter).requireBudget(any());
-    verify(attemptLimiter).recordFailure(any());
+    // M10: attempt reserved atomically up front; failure keeps the rows.
+    verify(attemptLimiter).reserve(any());
+    verify(attemptLimiter, org.mockito.Mockito.never()).release(any());
 
     when(passwordEncoder.matches("senha-atual-123", "hash-atual")).thenReturn(true);
     service.login(new AuthDtos.LoginRequest("maria@example.com", "senha-atual-123"),
         "203.0.113.10");
+    verify(attemptLimiter).release(any());
     verify(attemptLimiter).reset(any());
   }
 
@@ -196,6 +227,6 @@ class AuthServiceTest {
         "203.0.113.10"));
     assertEquals(401, error.getStatus().value());
     assertEquals("credenciais_invalidas", error.getCodigo());
-    verify(attemptLimiter).recordFailure(any());
+    verify(attemptLimiter).reserve(any());
   }
 }

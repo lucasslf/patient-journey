@@ -37,7 +37,7 @@ class AuthAttemptLimiterTest {
         eq("login_identifier"), eq(bucket.key()), any()))
         .thenReturn((long) AuthAttemptLimiter.Scope.LOGIN_IDENTIFIER.maxFailures());
     ApiException error = assertThrows(ApiException.class,
-        () -> limiter.requireBudget(List.of(bucket)));
+        () -> limiter.reserve(List.of(bucket)));
     assertEquals(429, error.getStatus().value());
     assertEquals(64, bucket.key().length());
     assertFalse(bucket.key().contains("maria"));
@@ -46,18 +46,36 @@ class AuthAttemptLimiterTest {
   }
 
   @Test
-  void recordFailureStoresOnlyHashAndResetClearsBucket() {
+  void reserveStoresOnlyHashReleaseDeletesAndResetClearsBucket() {
     var bucket = AuthAttemptLimiter.loginIp("203.0.113.10");
-    limiter.recordFailure(List.of(bucket));
+    var reservation = limiter.reserve(List.of(bucket));
     ArgumentCaptor<AuthAttemptFailure> captor =
         ArgumentCaptor.forClass(AuthAttemptFailure.class);
     verify(repository).save(captor.capture());
     assertEquals("login_ip", captor.getValue().getScope());
     assertEquals(bucket.key(), captor.getValue().getAttemptKey());
     assertFalse(captor.getValue().getAttemptKey().contains("203"));
+    assertEquals(1, reservation.failureIds().size());
+
+    limiter.release(reservation);
+    verify(repository).deleteByIdIn(reservation.failureIds());
 
     limiter.reset(List.of(bucket));
     verify(repository).deleteForKey("login_ip", bucket.key());
+  }
+
+  @Test
+  void reservedAttemptsCountImmediatelyAgainstBudget() {
+    // M10: a burst reserves rows before password verification, so the
+    // count seen by the next concurrent attempt already includes them.
+    var bucket = AuthAttemptLimiter.loginIdentifier("maria@example.com");
+    when(repository.countByScopeAndAttemptKeyAndFailedAtAfter(
+        eq("login_identifier"), eq(bucket.key()), any()))
+        .thenReturn(0L, (long) AuthAttemptLimiter.Scope.LOGIN_IDENTIFIER.maxFailures());
+    limiter.reserve(List.of(bucket));
+    ApiException error = assertThrows(ApiException.class,
+        () -> limiter.reserve(List.of(bucket)));
+    assertEquals(429, error.getStatus().value());
   }
 
   @Test
@@ -68,7 +86,7 @@ class AuthAttemptLimiterTest {
 
     when(repository.countByScopeAndAttemptKeyAndFailedAtAfter(any(), any(), any()))
         .thenThrow(new IllegalStateException("db down"));
-    ApiException error = assertThrows(ApiException.class, () -> limiter.requireBudget(
+    ApiException error = assertThrows(ApiException.class, () -> limiter.reserve(
         List.of(AuthAttemptLimiter.passwordChangeIp("203.0.113.10"))));
     assertEquals(503, error.getStatus().value());
     assertEquals("auth_limiter_unavailable", error.getCodigo());

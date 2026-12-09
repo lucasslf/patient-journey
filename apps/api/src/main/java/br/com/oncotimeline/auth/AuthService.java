@@ -15,6 +15,8 @@ import br.com.oncotimeline.domain.RefreshTokenRepository;
 import br.com.oncotimeline.domain.User;
 import br.com.oncotimeline.domain.UserRepository;
 import br.com.oncotimeline.security.JwtService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,9 @@ public class AuthService {
   private final long refreshValidityDays;
   private final AuthAttemptLimiter attemptLimiter;
 
+  @PersistenceContext
+  private EntityManager entityManager;
+
   public AuthService(UserRepository userRepository, DoctorRepository doctorRepository,
       PatientRepository patientRepository, RefreshTokenRepository refreshTokenRepository,
       PasswordEncoder passwordEncoder, JwtService jwtService, AuditService auditService,
@@ -73,18 +78,27 @@ public class AuthService {
     List<AuthAttemptLimiter.Bucket> buckets = List.of(
         AuthAttemptLimiter.loginIdentifier(request.email()),
         AuthAttemptLimiter.loginIp(clientAddress));
-    attemptLimiter.requireBudget(buckets);
+    // M10: reserve the attempt atomically before verifying the password;
+    // a concurrent burst can no longer pass the budget check en masse.
+    AuthAttemptLimiter.Reservation reservation = attemptLimiter.reserve(buckets);
     User user = userRepository.findByEmailIgnoreCase(request.email()).orElse(null);
+    if (user != null) {
+      // Session lock (M11): issuance serializes with password change /
+      // deletion, and the password check uses the current hash.
+      user = userRepository.findByIdForUpdate(user.getId()).orElse(user);
+      entityManager.refresh(user);
+    }
     boolean passwordOk = passwordEncoder.matches(request.senha(),
         user == null ? DUMMY_PASSWORD_HASH : user.getSenhaHash());
     if (user == null || !user.isAtivo() || !passwordOk) {
-      attemptLimiter.recordFailure(buckets);
+      // Reservation rows stay: they are the recorded failure.
       // No e-mail/IP/password in audit metadata.
       auditService.registrarInNewTransaction(null, null, "falha_login", "sessao", null, null,
           Map.of(), AuditResultado.NEGADO);
       throw new ApiException(HttpStatus.UNAUTHORIZED, "credenciais_invalidas",
           "E-mail ou senha inválidos.");
     }
+    attemptLimiter.release(reservation);
     attemptLimiter.reset(List.of(AuthAttemptLimiter.loginIdentifier(request.email())));
     user.setUltimoLoginEm(Instant.now());
     userRepository.save(user);
@@ -103,19 +117,34 @@ public class AuthService {
     if (refreshToken == null || refreshToken.isBlank() || expectedRole == null) {
       throw sessaoInvalida();
     }
-    RefreshToken stored = refreshTokenRepository
-        .findByTokenHash(CryptoUtils.sha256Hex(refreshToken))
+    String tokenHash = CryptoUtils.sha256Hex(refreshToken);
+    RefreshToken located = refreshTokenRepository.findByTokenHash(tokenHash)
         .orElseThrow(AuthService::sessaoInvalida);
-    if (stored.getUser().getPapel() != expectedRole) {
-      revoke(stored);
+    UUID userId = located.getUser().getId();
+    UUID familyId = located.getFamilyId();
+    // Session lock first (M11): logout, password change, and deletion take
+    // the same user-row lock before revoking, so the successor minted here
+    // can never survive a concurrent revocation.
+    User user = userRepository.findByIdForUpdate(userId)
+        .orElseThrow(AuthService::sessaoInvalida);
+    entityManager.refresh(user);
+    // Atomic claim: exactly one concurrent refresh rotates this token.
+    int claimed = refreshTokenRepository.claimByTokenHash(tokenHash, Instant.now());
+    if (claimed == 0) {
+      // Already revoked: replay of a rotated/logged-out token. Revoke the
+      // whole family, including any live successor (reuse detection).
+      refreshTokenRepository.revokeFamily(familyId, Instant.now());
       throw sessaoInvalida();
     }
-    if (stored.getRevogadoEm() != null || stored.getExpiraEm().isBefore(Instant.now())
-        || !stored.getUser().isAtivo()) {
+    RefreshToken stored = refreshTokenRepository.findByTokenHash(tokenHash)
+        .orElseThrow(AuthService::sessaoInvalida);
+    if (user.getPapel() != expectedRole
+        || stored.getExpiraEm().isBefore(Instant.now())
+        || !user.isAtivo()) {
+      refreshTokenRepository.revokeFamily(familyId, Instant.now());
       throw sessaoInvalida();
     }
-    revoke(stored);
-    return issueTokens(stored.getUser());
+    return issueTokens(user, familyId);
   }
 
   /** Idempotent: unknown/missing cookie still succeeds (cookie is cleared). */
@@ -124,14 +153,24 @@ public class AuthService {
     if (refreshToken == null || refreshToken.isBlank()) {
       return;
     }
-    refreshTokenRepository.findByTokenHash(CryptoUtils.sha256Hex(refreshToken))
-        .ifPresent(stored -> {
-          if (stored.getRevogadoEm() == null) {
-            revoke(stored);
-            auditService.registrar(atorTipoDe(stored.getUser()), stored.getUser().getId(),
-                "logout", "sessao", null, null);
-          }
-        });
+    String tokenHash = CryptoUtils.sha256Hex(refreshToken);
+    refreshTokenRepository.findByTokenHash(tokenHash).ifPresent(located -> {
+      UUID userId = located.getUser().getId();
+      UUID familyId = located.getFamilyId();
+      // Same session lock as refresh (M11): a racing rotation either
+      // commits first (then this logout sees the old token revoked and
+      // kills the family/successor as reuse) or waits and then fails.
+      User user = userRepository.findByIdForUpdate(userId).orElse(null);
+      if (user == null) {
+        return;
+      }
+      int claimed = refreshTokenRepository.claimByTokenHash(tokenHash, Instant.now());
+      if (claimed == 0) {
+        refreshTokenRepository.revokeFamily(familyId, Instant.now());
+      }
+      auditService.registrar(atorTipoDe(user), user.getId(),
+          "logout", "sessao", null, null);
+    });
   }
 
   /**
@@ -143,9 +182,16 @@ public class AuthService {
   @Transactional
   public IssuedSession changePassword(
       UUID userId, AuthDtos.ChangePasswordRequest request, String clientAddress) {
-    User user = userRepository.findById(userId)
+    // Session lock (M11) before verifying/revoking: a racing refresh
+    // either rotates first (its successor is revoked below) or waits and
+    // then finds its token revoked.
+    User user = userRepository.findByIdForUpdate(userId)
         .filter(User::isAtivo)
         .orElseThrow(ApiException::naoAutenticado);
+    entityManager.refresh(user);
+    if (!user.isAtivo()) {
+      throw ApiException.naoAutenticado();
+    }
     if (!request.novaSenha().equals(request.confirmacaoNovaSenha())) {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "senha_confirmacao_diverge",
           "A confirmação não confere com a nova senha.");
@@ -157,8 +203,9 @@ public class AuthService {
     List<AuthAttemptLimiter.Bucket> buckets = List.of(
         AuthAttemptLimiter.passwordChangeUser(user.getId()),
         AuthAttemptLimiter.passwordChangeIp(clientAddress));
+    AuthAttemptLimiter.Reservation reservation;
     try {
-      attemptLimiter.requireBudget(buckets);
+      reservation = attemptLimiter.reserve(buckets);
     } catch (ApiException exception) {
       if (exception.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
         auditService.registrarInNewTransaction(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
@@ -168,7 +215,7 @@ public class AuthService {
       throw exception;
     }
     if (!passwordEncoder.matches(request.senhaAtual(), user.getSenhaHash())) {
-      attemptLimiter.recordFailure(buckets);
+      // Reservation rows stay: they are the recorded failure.
       auditService.registrarInNewTransaction(atorTipoDe(user), user.getId(), "falha_alteracao_senha",
           "sessao", null, null, Map.of(), AuditResultado.NEGADO);
       // 422 (not 401) so web clients do not treat this as an expired access
@@ -176,6 +223,7 @@ public class AuthService {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "senha_atual_invalida",
           "Senha atual inválida.");
     }
+    attemptLimiter.release(reservation);
     attemptLimiter.reset(List.of(AuthAttemptLimiter.passwordChangeUser(user.getId())));
     user.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
     userRepository.save(user);
@@ -186,17 +234,16 @@ public class AuthService {
     return session;
   }
 
-  private void revoke(RefreshToken stored) {
-    stored.setRevogadoEm(Instant.now());
-    refreshTokenRepository.save(stored);
-  }
-
   private static ApiException sessaoInvalida() {
     return new ApiException(HttpStatus.UNAUTHORIZED, "sessao_invalida",
         "Sessão inválida ou expirada. Faça login novamente.");
   }
 
   private IssuedSession issueTokens(User user) {
+    return issueTokens(user, UUID.randomUUID());
+  }
+
+  private IssuedSession issueTokens(User user, UUID familyId) {
     UUID patientId = null;
     String nome;
     if (user.getPapel() == PapelUsuario.PACIENTE) {
@@ -215,6 +262,7 @@ public class AuthService {
     String refreshPlain = CryptoUtils.newSecureToken();
     RefreshToken refresh = new RefreshToken();
     refresh.setUser(user);
+    refresh.setFamilyId(familyId);
     refresh.setTokenHash(CryptoUtils.sha256Hex(refreshPlain));
     refresh.setExpiraEm(Instant.now().plusSeconds(refreshValidityDays * 24 * 3600));
     refreshTokenRepository.save(refresh);

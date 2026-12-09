@@ -128,7 +128,9 @@ class InviteServiceTest {
 
     when(doctorRepository.findByUserId(doctor.getUser().getId()))
         .thenReturn(Optional.of(doctor));
-    when(inviteTokenRepository.findById(invite.getId()))
+    when(doctorRepository.findByIdForUpdate(doctor.getId()))
+        .thenReturn(Optional.of(doctor));
+    when(inviteTokenRepository.findByIdForUpdate(invite.getId()))
         .thenReturn(Optional.of(invite));
 
     ApiException erro = assertThrows(ApiException.class,
@@ -146,7 +148,7 @@ class InviteServiceTest {
         .thenReturn(Optional.of(doctor));
     when(doctorRepository.findByIdForUpdate(doctor.getId()))
         .thenReturn(Optional.of(doctor));
-    when(inviteTokenRepository.findById(antigo.getId())).thenReturn(Optional.of(antigo));
+    when(inviteTokenRepository.findByIdForUpdate(antigo.getId())).thenReturn(Optional.of(antigo));
     // 4 patients + the pending invite being replaced = all 5 slots.
     when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(4L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))
@@ -179,7 +181,7 @@ class InviteServiceTest {
         .thenReturn(Optional.of(doctor));
     when(doctorRepository.findByIdForUpdate(doctor.getId()))
         .thenReturn(Optional.of(doctor));
-    when(inviteTokenRepository.findById(antigo.getId())).thenReturn(Optional.of(antigo));
+    when(inviteTokenRepository.findByIdForUpdate(antigo.getId())).thenReturn(Optional.of(antigo));
     // Legacy over-capacity state: 5 patients plus this pending invite.
     when(patientRepository.countByDoctorIdAndDischargedAtIsNull(doctor.getId())).thenReturn(5L);
     when(inviteTokenRepository.countByDoctorIdAndStatusAndExpiraEmAfter(any(), any(), any()))

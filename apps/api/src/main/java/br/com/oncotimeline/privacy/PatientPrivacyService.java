@@ -26,6 +26,8 @@ import br.com.oncotimeline.timeline.ManualEventRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -78,6 +80,9 @@ public class PatientPrivacyService {
   private final AuditService auditService;
   private final ObjectMapper objectMapper;
   private final String privacyContactEmail;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   public PatientPrivacyService(
       PatientRepository patientRepository,
@@ -197,7 +202,7 @@ public class PatientPrivacyService {
 
   @Transactional
   public PrivacyDtos.PrivacyStatus revokeConsent(UUID patientUserId) {
-    Patient patient = findPatient(patientUserId);
+    Patient patient = lockPatient(patientUserId);
     requireNoDeletion(patient);
     consentRecordRepository.findByPatientIdAndRevogadoEmIsNull(patient.getId())
         .ifPresent(consent -> {
@@ -214,7 +219,7 @@ public class PatientPrivacyService {
   @Transactional
   public PrivacyDtos.PrivacyStatus reconsent(
       UUID patientUserId, PrivacyDtos.ReconsentRequest request) {
-    Patient patient = findPatient(patientUserId);
+    Patient patient = lockPatient(patientUserId);
     requireNoDeletion(patient);
     if (!Boolean.TRUE.equals(request.aceito())
         || !termoService.getVersao().equals(request.versaoTermo())
@@ -270,7 +275,7 @@ public class PatientPrivacyService {
   @Transactional
   public PrivacyDtos.DeletionRequested requestDeletion(
       UUID patientUserId, PrivacyDtos.DeleteAccountRequest request) {
-    Patient patient = findPatient(patientUserId);
+    Patient patient = lockPatient(patientUserId);
     if (patient.getDeletionRequestedAt() != null) {
       return new PrivacyDtos.DeletionRequested(
           patient.getDeletionRequestedAt(), patient.getPurgeAfter());
@@ -280,8 +285,14 @@ public class PatientPrivacyService {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "deletion_confirmation_invalid",
           "Digite EXCLUIR MINHA CONTA para confirmar.");
     }
-    User user = patient.getUser();
-    if (!passwordEncoder.matches(request.senha(), user.getSenhaHash())) {
+    // Session lock before the password check, then refresh: a password
+    // change or refresh racing deletion must serialize, and the check
+    // must run against the current hash, not a stale snapshot (M11).
+    User lockedUser = userRepository.findByIdForUpdate(patientUserId)
+        .orElseThrow(() -> new IllegalStateException(
+            "Patient user without account: " + patientUserId));
+    entityManager.refresh(lockedUser);
+    if (!passwordEncoder.matches(request.senha(), lockedUser.getSenhaHash())) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "credenciais_invalidas",
           "Senha inválida.");
     }
@@ -291,9 +302,9 @@ public class PatientPrivacyService {
     patient.setPurgeAfter(purgeAfter);
     patient.setPurgeStartedAt(null);
     patientRepository.saveAndFlush(patient);
-    user.setAtivo(false);
-    userRepository.saveAndFlush(user);
-    refreshTokenRepository.revokeAllForUser(user.getId(), now);
+    lockedUser.setAtivo(false);
+    userRepository.saveAndFlush(lockedUser);
+    refreshTokenRepository.revokeAllForUser(lockedUser.getId(), now);
     auditService.registrar(AtorTipo.PACIENTE, patientUserId,
         "account.deletion_requested", "account", null, patient,
         Map.of("purgeAfterDays", 30), AuditResultado.OK);
@@ -419,6 +430,18 @@ public class PatientPrivacyService {
       throw new ApiException(HttpStatus.CONFLICT, "account_deletion_requested",
           "A exclusão desta conta já foi solicitada.");
     }
+  }
+
+  /**
+   * M1: discharge/relink lock the patient row before reading consent
+   * state; privacy mutations must take the same lock before changing it,
+   * otherwise revoke-vs-discharge precedence and relink-vs-revoke can
+   * both commit against stale consent state.
+   */
+  private Patient lockPatient(UUID patientUserId) {
+    return patientRepository.findByUserIdForUpdate(patientUserId)
+        .orElseThrow(() -> new IllegalStateException(
+            "Patient user without profile: " + patientUserId));
   }
 
   private Patient findPatient(UUID patientUserId) {

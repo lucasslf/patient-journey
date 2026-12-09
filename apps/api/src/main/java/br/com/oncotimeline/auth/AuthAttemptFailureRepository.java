@@ -1,6 +1,7 @@
 package br.com.oncotimeline.auth;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -29,6 +30,10 @@ public interface AuthAttemptFailureRepository
       where f.scope = :scope and f.attemptKey = :attemptKey
       """)
   int deleteForKey(@Param("scope") String scope, @Param("attemptKey") String attemptKey);
+
+  @Modifying
+  @Query("delete from AuthAttemptFailure f where f.id in :ids")
+  int deleteByIdIn(@Param("ids") Collection<UUID> ids);
 
   /** Transaction-scoped advisory lock: serializes check/record per bucket. */
   @Query(value = "select pg_advisory_xact_lock(hashtextextended(:lockKey, 0))",

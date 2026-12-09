@@ -17,10 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
  * DB-backed shared auth attempt limiter (all API tasks see the same rows).
  *
  * <p>Buckets are keyed by SHA-256(scope + identifier/IP); raw e-mail, IP,
- * passwords, and PHI are never stored or logged. Check/record/reset run in
- * REQUIRES_NEW transactions so a recorded failure survives the caller's
- * rollback when login/password-change throws. A per-bucket Postgres
- * advisory transaction lock serializes concurrent check/record pairs.
+ * passwords, and PHI are never stored or logged. Attempts are reserved
+ * atomically (M10): budget check and failure-row insert happen in one
+ * REQUIRES_NEW transaction under per-bucket advisory locks, before the
+ * password is verified, so a concurrent burst cannot all pass the check
+ * and only record afterwards. A successful attempt releases its
+ * reservation; a failed attempt keeps it as the recorded failure.
  *
  * <p>Fail-closed: if the limiter store is unavailable the auth attempt is
  * refused (503) rather than proceeding unlimited. The database is already
@@ -93,12 +95,27 @@ public class AuthAttemptLimiter {
     return new Bucket(Scope.PASSWORD_CHANGE_IP, clientAddress);
   }
 
-  /** Throws 429 when any bucket is at its threshold; prunes expired rows. */
+  /** Rows inserted by {@link #reserve}; released only on success. */
+  public record Reservation(List<UUID> failureIds) {
+  }
+
+  /**
+   * Atomically checks every bucket's budget and inserts a provisional
+   * failure row per bucket. Throws 429 when any bucket is already at its
+   * threshold (the whole reservation rolls back, recording nothing).
+   * Callers must {@link #release} on success; on failure the rows stay
+   * and are the recorded failures.
+   */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public void requireBudget(List<Bucket> buckets) {
+  public Reservation reserve(List<Bucket> buckets) {
     try {
       Instant now = Instant.now();
-      for (Bucket bucket : buckets) {
+      // Deterministic lock order so overlapping bucket sets cannot deadlock.
+      List<Bucket> ordered = buckets.stream()
+          .sorted(java.util.Comparator.comparing(
+              (Bucket bucket) -> bucket.scope().label() + ":" + bucket.key()))
+          .toList();
+      for (Bucket bucket : ordered) {
         lock(bucket);
         repository.deleteExpiredForKey(
             bucket.scope().label(), bucket.key(), now.minus(bucket.scope().window()));
@@ -109,6 +126,17 @@ public class AuthAttemptLimiter {
               "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
         }
       }
+      List<UUID> ids = new java.util.ArrayList<>();
+      for (Bucket bucket : ordered) {
+        AuthAttemptFailure failure = new AuthAttemptFailure();
+        failure.setId(UUID.randomUUID());
+        failure.setScope(bucket.scope().label());
+        failure.setAttemptKey(bucket.key());
+        failure.setFailedAt(now);
+        repository.save(failure);
+        ids.add(failure.getId());
+      }
+      return new Reservation(List.copyOf(ids));
     } catch (ApiException exception) {
       throw exception;
     } catch (RuntimeException exception) {
@@ -116,21 +144,14 @@ public class AuthAttemptLimiter {
     }
   }
 
+  /** Success path: remove the provisional rows inserted by reserve. */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public void recordFailure(List<Bucket> buckets) {
+  public void release(Reservation reservation) {
+    if (reservation == null || reservation.failureIds().isEmpty()) {
+      return;
+    }
     try {
-      Instant now = Instant.now();
-      for (Bucket bucket : buckets) {
-        lock(bucket);
-        repository.deleteExpiredForKey(
-            bucket.scope().label(), bucket.key(), now.minus(bucket.scope().window()));
-        AuthAttemptFailure failure = new AuthAttemptFailure();
-        failure.setId(UUID.randomUUID());
-        failure.setScope(bucket.scope().label());
-        failure.setAttemptKey(bucket.key());
-        failure.setFailedAt(now);
-        repository.save(failure);
-      }
+      repository.deleteByIdIn(reservation.failureIds());
     } catch (RuntimeException exception) {
       throw unavailable(exception);
     }

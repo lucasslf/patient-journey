@@ -17,6 +17,15 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
 
   Optional<Patient> findByUserId(UUID userId);
 
+  /**
+   * Privacy-mutation lock (M1): consent revoke/re-consent and deletion
+   * serialize with discharge/relink, which already lock the patient row,
+   * so precedence (revoke-first keeps the slot) cannot be raced.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Patient p where p.user.id = :userId")
+  Optional<Patient> findByUserIdForUpdate(@Param("userId") UUID userId);
+
   long countByDoctorId(UUID doctorId);
 
   /** Pilot slots: discharged patients no longer occupy a slot. */
