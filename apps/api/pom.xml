@@ -27,7 +27,7 @@
       jjwt-jackson dependem dele.
     -->
     <jjwt.version>0.12.6</jjwt.version>
-    <aws-sdk.version>2.29.52</aws-sdk.version>
+    <aws-sdk.version>2.59.13</aws-sdk.version>
     <openpdf.version>3.0.7</openpdf.version>
   </properties>
 

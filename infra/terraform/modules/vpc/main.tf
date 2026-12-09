@@ -99,17 +99,24 @@ resource "aws_route_table_association" "private" {
 # entre os módulos ecs e rds).
 # -----------------------------------------------------------------------------
 
+# Only CloudFront may reach the ALB. A public 0.0.0.0/0 rule let anyone
+# bypass CloudFront, hit the API over plain HTTP, and spoof the
+# CloudFront-Viewer-Address header trusted by the auth limiter.
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
 resource "aws_security_group" "alb" {
   name        = "${var.project}-${var.environment}-alb"
-  description = "ALB publico (HTTP; HTTPS quando o dominio + certificado ACM existirem)."
+  description = "ALB atras do CloudFront (HTTP na origem; HTTPS quando o dominio + certificado ACM existirem)."
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description = "HTTP publico"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    description     = "HTTP somente do CloudFront"
+    from_port       = 80
+    to_port         = 80
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id]
   }
 
   egress {

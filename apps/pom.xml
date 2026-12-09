@@ -29,7 +29,7 @@
     <!-- Same Jackson 2 pin as the API (see apps/api/pom.xml). -->
     <jackson.version>2.18.3</jackson.version>
     <!-- Recent AWS SDK v2: Converse structured outputs (outputConfig)
-         landed in the SDK in Feb 2026, long after the API's 2.29.52 pin. -->
+         landed in the SDK in Feb 2026, the API uses the same pin. -->
     <aws-sdk.version>2.59.13</aws-sdk.version>
     <junit.version>5.11.4</junit.version>
   </properties>
