@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -57,6 +59,9 @@ public class TimelineReportService {
   private final PatientAccessGuard patientAccessGuard;
   private final AuditService auditService;
   private final ObjectMapper objectMapper;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   public TimelineReportService(
       DoctorRepository doctorRepository,
@@ -187,6 +192,7 @@ public class TimelineReportService {
     TimelineReport report = findReport(doctorUserId, reportId);
     byte[] png = imageRenderer.render(snapshot(report));
     byte[] pdf = pdfRenderer.render(report.getEditedContent(), png);
+    recheckAccess(report);
     audit(doctorUserId, "timeline_report.exported", report, Map.of("format", "pdf"));
     return pdf;
   }
@@ -195,8 +201,15 @@ public class TimelineReportService {
   public byte[] exportPng(UUID doctorUserId, UUID reportId) {
     TimelineReport report = findReport(doctorUserId, reportId);
     byte[] png = imageRenderer.render(snapshot(report));
+    recheckAccess(report);
     audit(doctorUserId, "timeline_report.exported", report, Map.of("format", "png"));
     return png;
+  }
+
+  /** M13 TOCTOU: re-read patient row after rendering, before bytes leave. */
+  private void recheckAccess(TimelineReport report) {
+    entityManager.refresh(report.getPatient());
+    patientAccessGuard.requireDoctorAccess(report.getPatient());
   }
 
   private Map<UUID, List<LabResult>> labResults(List<Document> documents) {

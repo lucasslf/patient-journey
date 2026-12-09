@@ -60,4 +60,12 @@ public interface DocumentStore {
       WorkerDocument document, UUID claimToken, String safeErrorMessage,
       Map<String, Object> auditMetadata);
 
+  /**
+   * M13: fresh consent/deletion check immediately before the model call,
+   * closing the claim-to-send TOCTOU window.
+   */
+  default boolean privacyAllowsProcessing(WorkerDocument document) {
+    return true;
+  }
+
 }

@@ -542,3 +542,19 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   mais novo não gera selo novo; V14 resolve alertas abertos de pacientes
   com consentimento revogado/exclusão pedida (alta médica não resolve:
   selo fica invisível até religação).
+- **M13 (mediums 4):** guard re-verificado imediatamente antes de presign
+  (médico), antes de devolver bytes de relatório e antes da chamada ao
+  modelo no worker. Residual documentado: URL presignada já emitida vale
+  até o TTL curto (padrão 2 min, teto 5) — presign S3 não é revogável.
+- **M14:** purga anonimiza a trilha de auditoria do paciente (V15):
+  `ator_id`/`resource_id` nulos e chaves `ruleCode`/`termVersion` removidas
+  dos metadados; ação, timestamp, resultado e contagens permanecem.
+- **M15:** exportação inclui o complemento factual visível ao paciente e
+  pagina por todos os registros (sem falha dura por volume), com manifesto
+  de completude. Material só-do-médico continua fora.
+- **M16:** teto de pixels checado no cabeçalho antes de decodificar
+  (subamostragem no decode); EXIF/metadados removidos de JPEG/PNG/WebP e
+  PDFs re-salvos sem metadados/anotações/camadas ocultas antes do Bedrock.
+- **M17:** classificação de erros corrigida — saída inválida/incompleta do
+  modelo é transitória (redelivery até o teto); rejeição permanente do
+  provedor e original ausente no S3 falham terminalmente de imediato.

@@ -77,7 +77,7 @@ public class ExtractionOutputParser {
     List<LabResultNormalizer.NormalizedLabResult> labResults = lenient.results();
     boolean partial = lenient.partial() || labInputsResult.skippedRows() > 0;
     if (partial && labResults.isEmpty() && objectiveData.isEmpty()) {
-      throw new ExtractionFailure("invalid_lab_result",
+      throw ExtractionFailure.retryable("invalid_lab_result",
           "Não foi possível ler os resultados laboratoriais deste documento.");
     }
     if (partial) {
@@ -274,7 +274,7 @@ public class ExtractionOutputParser {
 
 
   private static ExtractionFailure invalidOutput() {
-    return new ExtractionFailure("invalid_extraction_output",
+    return ExtractionFailure.retryable("invalid_extraction_output",
         "Não foi possível extrair os dados deste documento. Tente enviar novamente.");
   }
 }

@@ -112,7 +112,7 @@ class PatientPrivacyServiceTest {
     document.setIncludeInReport(true);
     LabResult lab = lab(document);
     ManualEvent event = event();
-    event.setDoctorComplement("SECRET_COMPLEMENT");
+    event.setDoctorComplement("VISIBLE_COMPLEMENT");
     when(documentRepository.countByPatientId(patient.getId())).thenReturn(1L);
     when(manualEventRepository.countByPatientId(patient.getId())).thenReturn(1L);
     when(labResultRepository.countByPatientId(patient.getId())).thenReturn(1L);
@@ -141,7 +141,8 @@ class PatientPrivacyServiceTest {
     assertFalse(json.contains("SECRET_SYNONYM"));
     assertFalse(json.contains("SECRET_CONCLUSION"));
     assertFalse(json.contains("SECRET_DOCTOR_ONLY"));
-    assertFalse(json.contains("SECRET_COMPLEMENT"));
+    assertTrue(json.contains("VISIBLE_COMPLEMENT")); // patient-visible (M15)
+    assertTrue(export.manifest().complete());
     assertFalse(json.contains("SECRET_VALIDATED"));
     assertFalse(json.contains("SECRET_TREATMENT"));
     assertFalse(json.contains("doctorRelevant"));
@@ -159,15 +160,30 @@ class PatientPrivacyServiceTest {
   }
 
   @Test
-  void exportLimitFailsInsteadOfTruncating() {
+  void exportPagesThroughAllRowsInsteadOfHardFailing() {
+    // M15: >1000 documents no longer hard-fails; export pages through all.
     when(documentRepository.countByPatientId(patient.getId())).thenReturn(1001L);
+    when(manualEventRepository.countByPatientId(patient.getId())).thenReturn(0L);
+    when(labResultRepository.countByPatientId(patient.getId())).thenReturn(0L);
+    Document document = document();
+    java.util.List<Document> firstPage = java.util.Collections.nCopies(1000, document);
+    when(documentRepository.findByPatientIdOrderByCreatedAtAscIdAsc(eq(patient.getId()), any()))
+        .thenReturn(firstPage, List.of(document));
+    when(manualEventRepository
+        .findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(eq(patient.getId()), any()))
+        .thenReturn(new PageImpl<>(List.of()));
+    when(labResultRepository.findByDocumentIdIn(any())).thenReturn(List.of());
+    when(consentRecordRepository.findByPatientIdOrderByConcedidoEmAscIdAsc(patient.getId()))
+        .thenReturn(List.of(consent));
+    lenient().when(documentStorage.createDownloadUrl(any(), any(), any(), any()))
+        .thenReturn(new DocumentStorage.PresignedDownload(
+            "https://storage.example/download", Instant.now().plusSeconds(600)));
 
-    ApiException error = assertThrows(ApiException.class,
-        () -> service.exportData(patient.getUser().getId()));
+    var export = service.exportData(patient.getUser().getId());
 
-    assertEquals("export_too_large", error.getCodigo());
-    verify(documentRepository, never())
-        .findByPatientIdOrderByCreatedAtAscIdAsc(any(), any());
+    assertEquals(1001, export.documents().size());
+    assertTrue(export.manifest().complete());
+    assertEquals(1001, export.manifest().documentCount());
   }
 
   @Test

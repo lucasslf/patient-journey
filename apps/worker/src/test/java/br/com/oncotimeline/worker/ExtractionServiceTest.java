@@ -156,6 +156,41 @@ class ExtractionServiceTest {
   }
 
   @Test
+  void consentRevokedAfterClaimBlocksModelCall() {
+    store.claim = new DocumentStore.Claim(
+        DocumentStore.ClaimOutcome.CLAIMED, document("image/png", TINY_PNG.length));
+    store.privacyAllows = false;
+    extractor = parts -> {
+      throw new AssertionError("model must not be called after revocation (M13)");
+    };
+    ExtractionService service = new ExtractionService(
+        store, document -> TINY_PNG, new ContentPreparer(), extractor,
+        new ExtractionOutputParser(), 5);
+
+    assertThrows(IllegalStateException.class, () -> service.process(DOCUMENT_ID, 1));
+    assertNull(store.completed);
+    assertNull(store.failureMessage);
+  }
+
+  @Test
+  void invalidModelOutputRetriesUntilReceiveCap() {
+    store.claim = new DocumentStore.Claim(
+        DocumentStore.ClaimOutcome.CLAIMED, document("image/png", TINY_PNG.length));
+    extractor = parts -> new Extractor.ModelOutput("not json", 1, 1, "m");
+    ExtractionService service = new ExtractionService(
+        store, document -> TINY_PNG, new ContentPreparer(), extractor,
+        new ExtractionOutputParser(), 5);
+
+    // M17: transient model-output error redelivers, document not failed yet.
+    assertThrows(IllegalStateException.class, () -> service.process(DOCUMENT_ID, 1));
+    assertNull(store.failureMessage);
+    // At the cap it fails terminally with the safe message.
+    service.process(DOCUMENT_ID, 5);
+    assertNotNull(store.failureMessage);
+    assertEquals("invalid_extraction_output", store.failureMetadata.get("errorCode"));
+  }
+
+  @Test
   void parsesBareUuidAndJsonBodies() {
     assertEquals(DOCUMENT_ID, ExtractionHandler.parseDocumentId(DOCUMENT_ID.toString()));
     assertEquals(DOCUMENT_ID, ExtractionHandler.parseDocumentId(
@@ -177,6 +212,7 @@ class ExtractionServiceTest {
     Map<String, Object> failureMetadata;
     boolean completeResult = true;
     boolean failResult = true;
+    boolean privacyAllows = true;
     final List<UUID> claims = new ArrayList<>();
 
     @Override
@@ -191,6 +227,11 @@ class ExtractionServiceTest {
       completed = extraction;
       completedMetadata = auditMetadata;
       return completeResult;
+    }
+
+    @Override
+    public boolean privacyAllowsProcessing(WorkerDocument document) {
+      return privacyAllows;
     }
 
     @Override

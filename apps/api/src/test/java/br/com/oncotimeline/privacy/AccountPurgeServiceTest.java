@@ -17,6 +17,7 @@ import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentRepository;
 import br.com.oncotimeline.documents.DocumentStorage;
 import br.com.oncotimeline.documents.LabResultRepository;
+import br.com.oncotimeline.domain.AuditLogRepository;
 import br.com.oncotimeline.domain.ConsentRecordRepository;
 import br.com.oncotimeline.domain.InviteTokenRepository;
 import br.com.oncotimeline.domain.Patient;
@@ -54,6 +55,7 @@ class AccountPurgeServiceTest {
   @Mock private LabAlertRepository labAlertRepository;
   @Mock private TimelineReportRepository reportRepository;
   @Mock private DocumentStorage documentStorage;
+  @Mock private AuditLogRepository auditLogRepository;
   @Mock private AuditService auditService;
   @Mock private PlatformTransactionManager transactionManager;
 
@@ -68,7 +70,7 @@ class AccountPurgeServiceTest {
         patientRepository, userRepository, consentRecordRepository,
         inviteTokenRepository, documentRepository, labResultRepository,
         manualEventRepository, labAlertRepository, reportRepository,
-        documentStorage, auditService, transactionManager);
+        documentStorage, auditLogRepository, auditService, transactionManager);
     patient = new Patient();
     patient.setId(UUID.randomUUID());
     User user = new User();
@@ -89,6 +91,7 @@ class AccountPurgeServiceTest {
     when(patientRepository.findById(patient.getId())).thenReturn(Optional.of(patient));
     when(manualEventRepository.countByPatientId(patient.getId())).thenReturn(2L);
     when(labResultRepository.countByPatientId(patient.getId())).thenReturn(3L);
+    when(auditLogRepository.findIdsByPatientId(patient.getId())).thenReturn(List.of(7L, 8L));
 
     assertTrue(service.purgeOne(patient.getId(), now));
 
@@ -105,6 +108,7 @@ class AccountPurgeServiceTest {
     order.verify(consentRecordRepository).deleteByPatientId(patient.getId());
     order.verify(inviteTokenRepository).deleteByPatientId(patient.getId());
     order.verify(patientRepository).delete(patient);
+    verify(auditLogRepository).anonymizeByIds(List.of(7L, 8L)); // M14
     order.verify(userRepository).deleteById(patient.getUser().getId());
 
     @SuppressWarnings("unchecked")

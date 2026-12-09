@@ -36,7 +36,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -51,7 +50,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * and deletion request.
  *
  * <p>Export is structurally patient-blind: doctor-only extraction data,
- * alerts, reports, review/report flags, doctor complements, validated
+ * alerts, reports, review/report flags, validated
  * diagnosis/current treatment, internal storage/enqueue fields, and secrets
  * have no DTO field. Objective JSON is additionally sanitized recursively as
  * defense in depth. Lawyer review must still confirm the LGPD access/export
@@ -61,9 +60,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Service
 public class PatientPrivacyService {
 
+  // Page size for export fetching (M15): exports page through ALL rows
+  // instead of hard-failing above a cap; the manifest reports completeness.
   static final int MAX_EXPORT_DOCUMENTS = 1000;
   static final int MAX_EXPORT_EVENTS = 1000;
-  static final long MAX_EXPORT_LAB_RESULTS = 10_000;
   static final String DELETE_CONFIRMATION = "EXCLUIR MINHA CONTA";
 
   private final PatientRepository patientRepository;
@@ -126,32 +126,41 @@ public class PatientPrivacyService {
     long documentCount = documentRepository.countByPatientId(patient.getId());
     long eventCount = manualEventRepository.countByPatientId(patient.getId());
     long labCount = labResultRepository.countByPatientId(patient.getId());
-    if (documentCount > MAX_EXPORT_DOCUMENTS
-        || eventCount > MAX_EXPORT_EVENTS
-        || labCount > MAX_EXPORT_LAB_RESULTS) {
-      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "export_too_large",
-          "Há registros demais para exportar de uma vez. Solicite ajuda pelo canal de privacidade.");
+
+    List<Document> documents = new ArrayList<>();
+    for (int page = 0; ; page++) {
+      List<Document> chunk = documentRepository
+          .findByPatientIdOrderByCreatedAtAscIdAsc(
+              patient.getId(), PageRequest.of(page, MAX_EXPORT_DOCUMENTS));
+      documents.addAll(chunk);
+      if (chunk.size() < MAX_EXPORT_DOCUMENTS) {
+        break;
+      }
+    }
+    List<ManualEvent> events = new ArrayList<>();
+    for (int page = 0; ; page++) {
+      List<ManualEvent> chunk = manualEventRepository
+          .findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(
+              patient.getId(), PageRequest.of(page, MAX_EXPORT_EVENTS))
+          .getContent();
+      events.addAll(chunk);
+      if (chunk.size() < MAX_EXPORT_EVENTS) {
+        break;
+      }
     }
 
-    List<Document> documents = documentRepository
-        .findByPatientIdOrderByCreatedAtAscIdAsc(
-            patient.getId(), PageRequest.of(0, MAX_EXPORT_DOCUMENTS + 1));
-    List<ManualEvent> events = manualEventRepository
-        .findByPatientIdOrderByEventDateAscCreatedAtAscIdAsc(
-            patient.getId(), PageRequest.of(0, MAX_EXPORT_EVENTS + 1))
-        .getContent();
-    if (documents.size() > MAX_EXPORT_DOCUMENTS || events.size() > MAX_EXPORT_EVENTS) {
-      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "export_too_large",
-          "Há registros demais para exportar de uma vez. Solicite ajuda pelo canal de privacidade.");
+    Map<UUID, List<LabResult>> labsByDocument = new java.util.HashMap<>();
+    for (int from = 0; from < documents.size(); from += MAX_EXPORT_DOCUMENTS) {
+      List<UUID> ids = documents.subList(
+              from, Math.min(documents.size(), from + MAX_EXPORT_DOCUMENTS))
+          .stream().map(Document::getId).toList();
+      labResultRepository.findByDocumentIdIn(ids).stream()
+          .sorted(Comparator.comparing(LabResult::getParameterName)
+              .thenComparing(LabResult::getId))
+          .forEach(result -> labsByDocument
+              .computeIfAbsent(result.getDocument().getId(), k -> new ArrayList<>())
+              .add(result));
     }
-
-    Map<UUID, List<LabResult>> labsByDocument = documents.isEmpty()
-        ? Map.of()
-        : labResultRepository.findByDocumentIdIn(
-                documents.stream().map(Document::getId).toList()).stream()
-            .sorted(Comparator.comparing(LabResult::getParameterName)
-                .thenComparing(LabResult::getId))
-            .collect(Collectors.groupingBy(result -> result.getDocument().getId()));
 
     List<PrivacyDtos.DocumentExport> documentExports = documents.stream()
         .map(document -> documentExport(document, labsByDocument.getOrDefault(
@@ -160,6 +169,7 @@ public class PatientPrivacyService {
     List<PrivacyDtos.EventExport> eventExports = events.stream()
         .map(event -> new PrivacyDtos.EventExport(
             event.getId(), event.getEventType(), event.getEventDate(), event.getTitle(),
+            event.getDoctorComplement(), event.getDoctorComplementedAt(),
             event.getCreatedAt(), event.getUpdatedAt()))
         .toList();
     List<ConsentRecord> consents = consentRecordRepository
@@ -187,7 +197,10 @@ public class PatientPrivacyService {
         documentExports,
         eventExports,
         timeline(documents, events),
-        status(patient));
+        status(patient),
+        new PrivacyDtos.ExportManifest(
+            documents.size(), events.size(), labCount,
+            documents.size() == documentCount && events.size() == eventCount));
 
     auditService.registrar(AtorTipo.PACIENTE, patientUserId, "privacy.data_exported",
         "patient_data_export", null, patient,

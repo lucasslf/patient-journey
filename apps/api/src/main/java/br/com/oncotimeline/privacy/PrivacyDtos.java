@@ -58,7 +58,13 @@ public final class PrivacyDtos {
       List<DocumentExport> documents,
       List<EventExport> manualEvents,
       List<TimelineExportItem> timeline,
-      PrivacyStatus privacy) {
+      PrivacyStatus privacy,
+      ExportManifest manifest) {
+  }
+
+  /** Honest completeness manifest: counts exported vs stored (M15). */
+  public record ExportManifest(
+      long documentCount, long eventCount, long labResultCount, boolean complete) {
   }
 
   public record Account(
@@ -122,6 +128,10 @@ public final class PrivacyDtos {
       ManualEventType eventType,
       LocalDate eventDate,
       String title,
+      // Patient-visible factual complement shown on the shared timeline;
+      // omitting it from the export was M15. Doctor-only material stays out.
+      String doctorComplement,
+      Instant doctorComplementedAt,
       Instant createdAt,
       Instant updatedAt) {
   }

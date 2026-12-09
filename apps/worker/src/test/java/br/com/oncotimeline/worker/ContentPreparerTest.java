@@ -2,6 +2,7 @@ package br.com.oncotimeline.worker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.oncotimeline.documents.DocumentStatus;
@@ -89,6 +90,59 @@ class ContentPreparerTest {
     failure = assertThrows(ExtractionFailure.class,
         () -> preparer.prepare(document("application/pdf", notPdf.length), notPdf));
     assertEquals("corrupt_file", failure.code());
+  }
+
+  @Test
+  void jpegExifSegmentIsStrippedBeforeModel() throws IOException {
+    BufferedImage image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+    ByteArrayOutputStream raw = new ByteArrayOutputStream();
+    ImageIO.write(image, "jpeg", raw);
+    byte[] jpeg = raw.toByteArray();
+    // Splice an APP1 EXIF segment after SOI.
+    byte[] exif = "Exif\0\0SECRET_GPS".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    ByteArrayOutputStream spliced = new ByteArrayOutputStream();
+    spliced.write(jpeg, 0, 2);
+    spliced.write(0xFF); spliced.write(0xE1);
+    spliced.write((exif.length + 2) >> 8); spliced.write((exif.length + 2) & 0xFF);
+    spliced.write(exif);
+    spliced.write(jpeg, 2, jpeg.length - 2);
+    byte[] withExif = spliced.toByteArray();
+
+    var parts = preparer.prepare(document("image/jpeg", withExif.length), withExif);
+
+    assertFalse(new String(parts.get(0).bytes(),
+        java.nio.charset.StandardCharsets.US_ASCII).contains("SECRET_GPS"));
+  }
+
+  @Test
+  void webpDimensionsCheckedAndExifChunkStripped() {
+    // VP8X 100x50 + EXIF chunk.
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    body.writeBytes("WEBP".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    body.writeBytes("VP8X".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    body.writeBytes(new byte[] {10, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0, 49, 0, 0});
+    body.writeBytes("EXIF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    body.writeBytes(new byte[] {6, 0, 0, 0});
+    body.writeBytes("SECRET".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    byte[] bodyBytes = body.toByteArray();
+    ByteArrayOutputStream riff = new ByteArrayOutputStream();
+    riff.writeBytes("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    int size = bodyBytes.length;
+    riff.writeBytes(new byte[] {(byte) size, (byte) (size >> 8), 0, 0});
+    riff.writeBytes(bodyBytes);
+    byte[] webp = riff.toByteArray();
+
+    var parts = preparer.prepare(document("image/webp", webp.length), webp);
+
+    assertFalse(new String(parts.get(0).bytes(),
+        java.nio.charset.StandardCharsets.US_ASCII).contains("SECRET"));
+    // Absurd header dimensions fail before any decode.
+    byte[] huge = webp.clone();
+    huge[24] = (byte) 0xFF; huge[25] = (byte) 0xFF; huge[26] = 0x03; // width-1 ~262k
+    huge[27] = (byte) 0xFF; huge[28] = (byte) 0xFF; huge[29] = 0x03; // height-1 ~262k
+    ExtractionFailure failure = assertThrows(ExtractionFailure.class,
+        () -> preparer.prepare(document("image/webp", huge.length), huge));
+    assertEquals("image_too_large", failure.code());
   }
 
   /** PDF whose pages carry a noisy image of roughly {@code noiseKb} each. */
