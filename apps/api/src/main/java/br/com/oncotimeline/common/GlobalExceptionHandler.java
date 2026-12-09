@@ -1,5 +1,6 @@
 package br.com.oncotimeline.common;
 
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.slf4j.Logger;
@@ -8,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -51,11 +53,37 @@ public class GlobalExceptionHandler {
             "Verifique os dados informados.")));
   }
 
-  @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+  @ExceptionHandler({
+      ObjectOptimisticLockingFailureException.class,
+      OptimisticLockException.class
+  })
   public ResponseEntity<ErrorResponse> handleOptimisticLock() {
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(new ErrorResponse(new ErrorResponse.Erro("version_conflict",
             "Este registro foi alterado em outra tela. Reabra antes de salvar.")));
+  }
+
+  /**
+   * The database slot trigger is the backstop for the five-slot rule; when
+   * it fires (for example a registration racing slot changes) the client
+   * gets the same 409 the service layer returns, never a 500. Other
+   * integrity violations keep falling through to the generic handler.
+   */
+  @ExceptionHandler(DataIntegrityViolationException.class)
+  public ResponseEntity<ErrorResponse> handleDataIntegrity(
+      DataIntegrityViolationException ex) {
+    for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+      String message = cause.getMessage();
+      if (message != null && message.contains("5 vagas")) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(new ErrorResponse(new ErrorResponse.Erro("limite_vagas",
+                "Você já ocupa as 5 vagas do piloto.")));
+      }
+    }
+    log.error("Violação de integridade não tratada", ex);
+    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .body(new ErrorResponse(new ErrorResponse.Erro("erro_interno",
+            "Erro interno. Tente novamente.")));
   }
 
   @ExceptionHandler(AccessDeniedException.class)

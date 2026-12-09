@@ -18,6 +18,8 @@ import br.com.oncotimeline.domain.PatientRepository;
 import br.com.oncotimeline.domain.User;
 import br.com.oncotimeline.domain.UserRepository;
 import br.com.oncotimeline.termos.TermoConsentimentoService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,6 +42,9 @@ public class CadastroService {
   private final PasswordEncoder passwordEncoder;
   private final TermoConsentimentoService termoService;
   private final AuditService auditService;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   public CadastroService(InviteTokenRepository inviteTokenRepository,
       DoctorRepository doctorRepository,
@@ -111,7 +116,23 @@ public class CadastroService {
     patient.setDiagnosticoInformado(request.diagnosticoInformado());
     patient.setMedicoAssistente(request.medicoAssistente());
     patient.setServicoReferencia(request.servicoReferencia());
-    patientRepository.save(patient);
+    // The slot trigger counts pending invites. Mark the invite this
+    // registration consumes (transaction-local) so filling the fifth slot
+    // is not rejected for counting the invite being converted into the
+    // patient; the invite only becomes ACEITO below because an accepted
+    // invite requires patient_id. Clear the marker immediately after the
+    // insert so it cannot exempt any other insert in this transaction.
+    entityManager.createNativeQuery(
+            "select set_config('app.consuming_invite_id', :inviteId, true)")
+        .setParameter("inviteId", invite.getId().toString())
+        .getSingleResult();
+    patientRepository.saveAndFlush(patient);
+    // Clear only on success: if the insert fails the transaction rolls
+    // back (discarding the local setting) and clearing would mask the
+    // original slot error with a transaction-aborted error.
+    entityManager.createNativeQuery(
+            "select set_config('app.consuming_invite_id', '', true)")
+        .getSingleResult();
 
     ConsentRecord consent = new ConsentRecord();
     consent.setPatient(patient);
