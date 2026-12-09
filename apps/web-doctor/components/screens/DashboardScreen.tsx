@@ -18,22 +18,39 @@ export function DashboardScreen() {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [reports, setReports] = useState<TimelineReportSummary[]>([]);
+  const [reportsError, setReportsError] = useState<unknown>(null);
+  const [reportsLoaded, setReportsLoaded] = useState(false);
+  // Totals always come from the unfiltered list, never the search subset.
+  const [totals, setTotals] = useState<PatientList | null>(null);
 
   const load = useCallback(async (searchQuery: string) => {
     setLoading(true);
     setError(null);
-    try {
-      const [patients, recentReports] = await Promise.all([
-        doctorApi().listPatients({ query: searchQuery, page: 0, size: 50 }),
-        doctorApi().listRecentReports(),
-      ]);
-      setData(patients);
-      setReports(recentReports.reports);
-    } catch (caught) {
-      setError(caught);
-    } finally {
-      setLoading(false);
+    setReportsError(null);
+    const [patientsResult, totalsResult, reportsResult] = await Promise.allSettled([
+      doctorApi().listPatients({ query: searchQuery, page: 0, size: 50 }),
+      searchQuery
+        ? doctorApi().listPatients({ page: 0, size: 50 })
+        : Promise.resolve(null),
+      doctorApi().listRecentReports(),
+    ]);
+    if (patientsResult.status === "fulfilled") {
+      setData(patientsResult.value);
+      if (!searchQuery) setTotals(patientsResult.value);
+    } else {
+      setError(patientsResult.reason);
     }
+    if (totalsResult.status === "fulfilled" && totalsResult.value) {
+      setTotals(totalsResult.value);
+    }
+    if (reportsResult.status === "fulfilled") {
+      setReports(reportsResult.value.reports);
+      setReportsLoaded(true);
+    } else {
+      // A failed reports call must not render as "no reports / no patients".
+      setReportsError(reportsResult.reason);
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -46,8 +63,11 @@ export function DashboardScreen() {
   }
 
   const patients = data?.patients ?? [];
-  const activePatients = patients.filter((patient) => patient.accessStatus === "active");
-  const blockedPatients = patients.length - activePatients.length;
+  const totalsPatients = totals?.patients ?? [];
+  const activePatients = totalsPatients.filter(
+    (patient) => patient.accessStatus === "active",
+  );
+  const blockedPatients = totalsPatients.length - activePatients.length;
   const documentCount = activePatients.reduce(
     (sum, patient) => sum + patient.documentCount,
     0,
@@ -89,29 +109,29 @@ export function DashboardScreen() {
       <section className="stats" aria-label="Resumo">
         <div className="stat card">
           <span>Pacientes</span>
-          <strong>{data?.slots.linkedPatients ?? "—"}</strong>
+          <strong>{totals?.slots.linkedPatients ?? "—"}</strong>
           <small>
-            {data ? `${data.slots.occupied}/${data.slots.limit} vagas ocupadas` : ""}
+            {totals ? `${totals.slots.occupied}/${totals.slots.limit} vagas ocupadas` : ""}
           </small>
         </div>
         <div className="stat card">
           <span>Documentos</span>
-          <strong>{data ? documentCount : "—"}</strong>
-          <small>nos pacientes com acesso clínico ativo listados</small>
+          <strong>{totals ? documentCount : "—"}</strong>
+          <small>todos os pacientes com acesso clínico ativo (busca não altera os totais)</small>
         </div>
         <div className="stat card">
           <span>Eventos</span>
-          <strong>{data ? eventCount : "—"}</strong>
+          <strong>{totals ? eventCount : "—"}</strong>
           <small>registrados na jornada</small>
         </div>
         <div className="stat card stat-alert">
           <span>Alertas críticos ativos</span>
-          <strong>{data ? activeAlerts : "—"}</strong>
-          <small>nos pacientes com acesso clínico ativo listados; selo vermelho ao lado do nome</small>
+          <strong>{totals ? activeAlerts : "—"}</strong>
+          <small>todos os pacientes com acesso clínico ativo; selo vermelho ao lado do nome</small>
         </div>
         <div className="stat card">
           <span>Conferência opcional</span>
-          <strong>{data ? awaiting : "—"}</strong>
+          <strong>{totals ? awaiting : "—"}</strong>
           <small>extraídos e ainda não validados por você</small>
         </div>
       </section>
@@ -147,6 +167,11 @@ export function DashboardScreen() {
         </form>
         {loading && !data ? (
           <LoadingNotice label="Carregando pacientes…" />
+        ) : error && !data ? (
+          <p className="notice notice-error" role="alert">
+            Não foi possível carregar os pacientes. Isso não significa que não
+            há pacientes vinculados.
+          </p>
         ) : (
           <PatientCards patients={patients} onChanged={() => void load(appliedQuery)} />
         )}
@@ -154,7 +179,17 @@ export function DashboardScreen() {
 
       <section className="card" aria-labelledby="recent-reports-title">
         <h2 id="recent-reports-title">Relatórios gerados</h2>
-        {reports.length === 0 ? (
+        {reportsError ? (
+          <>
+            <p className="notice notice-error" role="alert">
+              Não foi possível carregar os relatórios gerados. Isso não significa
+              que não há relatórios.
+            </p>
+            <ErrorNotice error={reportsError} />
+          </>
+        ) : !reportsLoaded ? (
+          <LoadingNotice label="Carregando relatórios…" />
+        ) : reports.length === 0 ? (
           <p className="muted">Nenhum relatório gerado. Abra um paciente para gerar o primeiro rascunho.</p>
         ) : (
           <ul className="result-list">

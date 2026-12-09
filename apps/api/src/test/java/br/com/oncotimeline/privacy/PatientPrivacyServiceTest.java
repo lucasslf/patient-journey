@@ -95,7 +95,8 @@ class PatientPrivacyServiceTest {
     document.setObjectiveData("""
         {"examName":"Hemograma","interpretation":"SECRET_INTERPRETATION",
          "nested":{"conclusion":"SECRET_CONCLUSION","field":"objective"},
-         "fields":[{"name":"Segmentados","value":"850"}]}
+         "fields":[{"name":"Segmentados","value":"850"},
+                   {"name":"Impressão diagnóstica","value":"SECRET_SYNONYM"}]}
         """);
     document.setDoctorOnlyData("{\"conclusion\":\"SECRET_DOCTOR_ONLY\"}");
     document.setDoctorRelevant(true);
@@ -128,6 +129,7 @@ class PatientPrivacyServiceTest {
     assertTrue(json.contains("Segmentados"));
     assertTrue(json.contains("https://storage.example/download"));
     assertFalse(json.contains("SECRET_INTERPRETATION"));
+    assertFalse(json.contains("SECRET_SYNONYM"));
     assertFalse(json.contains("SECRET_CONCLUSION"));
     assertFalse(json.contains("SECRET_DOCTOR_ONLY"));
     assertFalse(json.contains("SECRET_COMPLEMENT"));

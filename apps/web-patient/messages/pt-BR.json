@@ -48,7 +48,8 @@
     "salvar": "Salvar",
     "tentarNovamente": "Tentar novamente",
     "voltar": "Voltar",
-    "avisoOrganizacao": "Ferramenta de organização de documentos e registros. Não substitui a avaliação do seu médico."
+    "avisoOrganizacao": "Ferramenta de organização de documentos e registros. Não substitui a avaliação do seu médico.",
+    "avisoNaoMonitorado": "Este aplicativo não é monitorado em tempo real e enviar um documento não avisa seu médico na hora. Em caso de urgência ou sintomas graves, procure atendimento de urgência ou fale diretamente com sua equipe de cuidado."
   },
   "documento": {
     "adicionarCampo": "Adicionar campo",

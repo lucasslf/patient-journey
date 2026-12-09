@@ -25,7 +25,9 @@ class ExtractionOutputParserTest {
           "collectionDate": "2026-04-18",
           "fields": [
             {"name": "Material", "value": "Sangue total"},
-            {"name": "Conclusão", "value": "texto que não pode vazar para o paciente"}
+            {"name": "Conclusão", "value": "texto que não pode vazar para o paciente"},
+            {"name": "Impressão diagnóstica", "value": "sinonimo que nao pode vazar"},
+            {"name": "Conduta sugerida", "value": "conduta que nao pode vazar"}
           ]
         },
         "labResults": [
@@ -79,6 +81,8 @@ class ExtractionOutputParserTest {
 
     assertFalse(extraction.objectiveDataJson().contains("Conclusão"));
     assertFalse(extraction.objectiveDataJson().contains("vazar"));
+    assertFalse(extraction.objectiveDataJson().contains("Impressão diagnóstica"));
+    assertFalse(extraction.objectiveDataJson().contains("Conduta"));
     assertFalse(extraction.objectiveDataJson().contains("Interpretação impressa"));
     assertTrue(extraction.doctorOnlyDataJson().contains("Conclusão impressa no laudo."));
     assertTrue(extraction.objectiveDataJson().contains("Hemograma"));

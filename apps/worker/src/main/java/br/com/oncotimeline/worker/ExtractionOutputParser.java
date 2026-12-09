@@ -3,18 +3,17 @@ package br.com.oncotimeline.worker;
 import br.com.oncotimeline.documents.DocumentCategory;
 import br.com.oncotimeline.documents.LabResultInput;
 import br.com.oncotimeline.documents.LabResultNormalizer;
+import br.com.oncotimeline.documents.ObjectiveFieldPolicy;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -33,9 +32,6 @@ public class ExtractionOutputParser {
   private static final int MAX_OBJECTIVE_FIELDS = 100;
   private static final int MAX_SHORT_TEXT = 500;
   private static final int MAX_LONG_TEXT = 20_000;
-  private static final Set<String> DOCTOR_ONLY_FIELD_NAMES = Set.of(
-      "conclusion", "conclusao", "interpretation", "interpretacao", "insight",
-      "doctorcomment", "comentariomedico", "alert", "alerta", "report", "relatorio");
 
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final LabResultNormalizer normalizer = new LabResultNormalizer();
@@ -179,7 +175,7 @@ public class ExtractionOutputParser {
       }
       String name = requiredText(field.get("name"), 200);
       String value = requiredText(field.get("value"), 2_000);
-      if (DOCTOR_ONLY_FIELD_NAMES.contains(normalizedKey(name))) {
+      if (ObjectiveFieldPolicy.isDoctorOnlyName(name)) {
         continue;
       }
       ObjectNode entry = objectMapper.createObjectNode();
@@ -257,12 +253,6 @@ public class ExtractionOutputParser {
     }
   }
 
-  private static String normalizedKey(String name) {
-    return Normalizer.normalize(name, Normalizer.Form.NFD)
-        .replaceAll("\\p{M}", "")
-        .toLowerCase(Locale.ROOT)
-        .replaceAll("[^a-z]", "");
-  }
 
   private static ExtractionFailure invalidOutput() {
     return new ExtractionFailure("invalid_extraction_output",

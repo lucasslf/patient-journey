@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -67,6 +67,10 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   const [alerts, setAlerts] = useState<LabAlert[]>([]);
   const [complementDrafts, setComplementDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
+  const [sectionErrors, setSectionErrors] = useState<Record<string, unknown>>({});
+  const [alertsLoaded, setAlertsLoaded] = useState(false);
+  const profileDirtyRef = useRef(false);
+  const complementServerRef = useRef<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -78,14 +82,18 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   const loadProfile = useCallback(async () => {
     const loaded = await doctorApi().clinicalProfile(patientId);
     setProfile(loaded);
-    setValidatedDiagnosis(loaded.validatedDiagnosis ?? "");
-    setCurrentTreatment(loaded.currentTreatment ?? "");
+    // Reloads (alert ack, complement save) must not wipe unsaved profile edits.
+    if (!profileDirtyRef.current) {
+      setValidatedDiagnosis(loaded.validatedDiagnosis ?? "");
+      setCurrentTreatment(loaded.currentTreatment ?? "");
+    }
     return loaded;
   }, [patientId]);
 
   const loadAlerts = useCallback(async () => {
     const result = await doctorApi().listPatientAlerts(patientId);
     setAlerts(result.alerts);
+    setAlertsLoaded(true);
     return result;
   }, [patientId]);
 
@@ -140,8 +148,19 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
       page += 1;
     } while (allEvents.length < total && page < 10);
     setEvents(allEvents);
-    setComplementDrafts(
-      Object.fromEntries(allEvents.map((event) => [event.id, event.doctorComplement ?? ""])),
+    setComplementDrafts((previous) =>
+      Object.fromEntries(
+        allEvents.map((event) => {
+          const serverValue = event.doctorComplement ?? "";
+          const draft = previous[event.id];
+          const dirty =
+            draft !== undefined && draft !== (complementServerRef.current[event.id] ?? "");
+          return [event.id, dirty ? draft : serverValue];
+        }),
+      ),
+    );
+    complementServerRef.current = Object.fromEntries(
+      allEvents.map((event) => [event.id, event.doctorComplement ?? ""]),
     );
     return allEvents;
   }, [patientId]);
@@ -151,19 +170,25 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     queueMicrotask(async () => {
       setLoading(true);
       setError(null);
-      try {
-        await Promise.all([
-          loadProfile(),
-          loadSearch(EMPTY_SEARCH),
-          loadTimeline({ type: "", fromDate: "", toDate: "" }, 0, false),
-          loadEvents(),
-          loadAlerts(),
-        ]);
-      } catch (caught) {
-        if (!cancelled) setError(caught);
-      } finally {
-        if (!cancelled) setLoading(false);
+      const sections: Array<[string, Promise<unknown>]> = [
+        ["profile", loadProfile()],
+        ["search", loadSearch(EMPTY_SEARCH)],
+        ["timeline", loadTimeline({ type: "", fromDate: "", toDate: "" }, 0, false)],
+        ["events", loadEvents()],
+        ["alerts", loadAlerts()],
+      ];
+      const results = await Promise.allSettled(sections.map(([, promise]) => promise));
+      if (!cancelled) {
+        const errors: Record<string, unknown> = {};
+        results.forEach((result, index) => {
+          if (result.status === "rejected") errors[sections[index][0]] = result.reason;
+        });
+        setSectionErrors(errors);
+        // Profile failure is page-level; other sections render their own
+        // error state instead of a falsely reassuring empty state.
+        if (errors.profile) setError(errors.profile);
       }
+      if (!cancelled) setLoading(false);
     });
     return () => {
       cancelled = true;
@@ -180,6 +205,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
         validatedDiagnosis: validatedDiagnosis.trim() || null,
         currentTreatment: currentTreatment.trim() || null,
       });
+      profileDirtyRef.current = false;
       setProfile(updated);
       setValidatedDiagnosis(updated.validatedDiagnosis ?? "");
       setCurrentTreatment(updated.currentTreatment ?? "");
@@ -330,12 +356,21 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
               valor para fora do limiar resolve automaticamente. Um exame novo normal
               não apaga um alerta antigo não reconhecido.
             </p>
+            {sectionErrors.alerts ? (
+              <p className="notice notice-error" role="alert">
+                Não foi possível carregar os alertas deste paciente. Isso não
+                significa que não há alertas críticos.
+              </p>
+            ) : !alertsLoaded ? (
+              <LoadingNotice label="Carregando alertas…" />
+            ) : (
             <LabAlerts
               alerts={alerts}
               busyAlertId={savingAlertId}
               onAcknowledge={(alert) => void handleAlertAction(alert, "acknowledge")}
               onResolve={(alert) => void handleAlertAction(alert, "resolve")}
             />
+            )}
           </section>
 
           <TimelineReports patientId={patientId} />
@@ -410,7 +445,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
                     rows={3}
                     maxLength={1000}
                     value={validatedDiagnosis}
-                    onChange={(event) => setValidatedDiagnosis(event.target.value)}
+                    onChange={(event) => { profileDirtyRef.current = true; setValidatedDiagnosis(event.target.value); }}
                   />
                 </div>
                 <div className="field">
@@ -420,7 +455,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
                     rows={3}
                     maxLength={1000}
                     value={currentTreatment}
-                    onChange={(event) => setCurrentTreatment(event.target.value)}
+                    onChange={(event) => { profileDirtyRef.current = true; setCurrentTreatment(event.target.value); }}
                   />
                   <p className="muted small">
                     Campo editável do médico; não é derivado dos eventos.
@@ -636,6 +671,10 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
                   Busca aplicada: {appliedSearch.query || "sem texto"}.
                 </p>
               </>
+            ) : sectionErrors.search ? (
+              <p className="notice notice-error" role="alert">
+                Não foi possível carregar os documentos deste paciente.
+              </p>
             ) : (
               <LoadingNotice label="Carregando documentos…" />
             )}

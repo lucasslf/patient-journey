@@ -181,6 +181,9 @@ export function UploadScreen() {
       <section className="card">
         <h1>{t("titulo")}</h1>
         <p>{t("descricao")}</p>
+        <p className="notice" role="note">
+          {tCommon("avisoNaoMonitorado")}
+        </p>
         {pending && stage !== "done" ? (
           <p className="notice" role="status">
             {t("continuar")}: {pending.filename}
@@ -195,6 +198,7 @@ export function UploadScreen() {
         {stage === "done" && completed ? (
           <div className="notice notice-success" role="status">
             <p>{t("sucesso")}</p>
+            <p>{tCommon("avisoNaoMonitorado")}</p>
             <p>
               <a className="button button-primary" href={patientRoutes.documentDetail(completed.id)}>
                 {t("verDocumento")}

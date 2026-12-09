@@ -56,9 +56,6 @@ public class DocumentService {
   // input does not take them, so accepting them would strand iPhone photos
   // in a failed extraction. The patient PWA restricts its file picker to
   // the types above, which makes iOS offer a JPEG conversion instead.
-  private static final Set<String> DOCTOR_ONLY_KEYS = Set.of(
-      "conclusion", "conclusao", "interpretation", "interpretacao", "insight",
-      "doctorcomment", "comentariomedico", "alert", "alerta", "report", "relatorio");
 
   private final DocumentRepository documentRepository;
   private final LabResultRepository labResultRepository;
@@ -619,12 +616,13 @@ public class DocumentService {
   private void rejectDoctorOnlyKeys(Object node) {
     if (node instanceof Map<?, ?> map) {
       for (Map.Entry<?, ?> field : map.entrySet()) {
-        String key = java.text.Normalizer.normalize(
-                String.valueOf(field.getKey()), java.text.Normalizer.Form.NFD)
-            .replaceAll("\\p{M}", "")
-            .toLowerCase(Locale.ROOT)
-            .replaceAll("[^a-z]", "");
-        if (DOCTOR_ONLY_KEYS.contains(key)) {
+        String key = String.valueOf(field.getKey());
+        // Free-form fields carry the label in "name"; a synonym label such as
+        // "Impressão diagnóstica" is doctor-only even though the key is benign.
+        boolean doctorOnlyFieldName = "name".equals(key)
+            && field.getValue() instanceof String label
+            && ObjectiveFieldPolicy.isDoctorOnlyName(label);
+        if (ObjectiveFieldPolicy.isDoctorOnlyName(key) || doctorOnlyFieldName) {
           throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "doctor_only_data_not_allowed",
               "Dados de interpretação devem ficar separados dos dados objetivos.");
         }
@@ -646,11 +644,44 @@ public class DocumentService {
         document.getOriginalFilename(),
         document.getContentType(),
         document.getSizeBytes(),
-        parseJson(document.getObjectiveData()),
+        sanitizeObjectiveForPatient(parseJson(document.getObjectiveData())),
         labViews(document),
         document.getPatientConfirmedAt(),
         document.getCreatedAt(),
         document.getUpdatedAt());
+  }
+
+  /** Defense in depth for rows stored before the synonym policy existed. */
+  private Map<String, Object> sanitizeObjectiveForPatient(Map<String, Object> input) {
+    Map<String, Object> output = new java.util.LinkedHashMap<>();
+    input.forEach((key, value) -> {
+      if (!ObjectiveFieldPolicy.isDoctorOnlyName(key)) {
+        output.put(key, sanitizeObjectiveValue(value));
+      }
+    });
+    return output;
+  }
+
+  private Object sanitizeObjectiveValue(Object value) {
+    if (value instanceof Map<?, ?> map) {
+      Map<String, Object> nested = new java.util.LinkedHashMap<>();
+      map.forEach((key, nestedValue) -> {
+        String stringKey = String.valueOf(key);
+        if (!ObjectiveFieldPolicy.isDoctorOnlyName(stringKey)) {
+          nested.put(stringKey, sanitizeObjectiveValue(nestedValue));
+        }
+      });
+      return nested;
+    }
+    if (value instanceof List<?> list) {
+      return list.stream()
+          .filter(item -> !(item instanceof Map<?, ?> map
+              && map.get("name") instanceof String label
+              && ObjectiveFieldPolicy.isDoctorOnlyName(label)))
+          .map(this::sanitizeObjectiveValue)
+          .toList();
+    }
+    return value;
   }
 
   private DocumentDtos.DoctorDocument doctorDocument(Document document) {
