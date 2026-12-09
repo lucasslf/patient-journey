@@ -197,6 +197,15 @@ public class JdbcDocumentStore implements DocumentStore {
     }
   }
 
+  @Override
+  public boolean privacyAllowsProcessing(WorkerDocument document) {
+    try (Connection connection = connect()) {
+      return privacyAllowsProcessing(connection, document.patientId());
+    } catch (SQLException e) {
+      throw new IllegalStateException("Could not recheck consent before model call", e);
+    }
+  }
+
   private boolean privacyAllowsProcessing(Connection connection, UUID patientId)
       throws SQLException {
     String sql = """

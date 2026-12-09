@@ -71,6 +71,13 @@ public class ExtractionService {
     try {
       byte[] original = fetcher.fetch(document);
       List<ContentPreparer.PreparedContent> parts = preparer.prepare(document, original);
+      if (!store.privacyAllowsProcessing(document)) {
+        // M13 TOCTOU: consent revoked/deletion requested after the claim.
+        // Do not send the document to the model; throw so redelivery
+        // resolves to BLOCKED_BY_PRIVACY (re-consent re-enqueues).
+        throw new IllegalStateException(
+            "Consent revoked before model call; redeliver document=" + documentId);
+      }
       Extractor.ModelOutput output = extractor.extract(parts);
       ParsedExtraction extraction = parser.parse(output.json());
 
@@ -94,6 +101,13 @@ public class ExtractionService {
             "Extraction lease lost on complete; redeliver document=" + documentId);
       }
     } catch (ExtractionFailure failure) {
+      if (failure.retryable() && receiveCount < maxReceiveCount) {
+        // M17: transient model-output error; a fresh model call may
+        // succeed. Redeliver instead of terminally failing the document.
+        throw new IllegalStateException(
+            "Retryable extraction failure " + failure.code()
+                + "; redeliver document=" + documentId);
+      }
       if (!store.fail(document, claimToken, failure.getMessage(),
           Map.of("errorCode", failure.code()))) {
         throw new IllegalStateException(

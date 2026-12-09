@@ -22,7 +22,7 @@ public class DocumentProperties {
       @Value("${app.documents.region:sa-east-1}") String region,
       @Value("${app.documents.endpoint:}") String endpoint,
       @Value("${app.documents.upload-ttl-minutes:10}") long uploadTtlMinutes,
-      @Value("${app.documents.download-ttl-minutes:5}") long downloadTtlMinutes,
+      @Value("${app.documents.download-ttl-minutes:2}") long downloadTtlMinutes,
       @Value("${app.documents.max-size-bytes:26214400}") long maxSizeBytes,
       @Value("${app.documents.pending-upload-cleanup-grace-hours:24}")
           long pendingUploadCleanupGraceHours) {
@@ -31,7 +31,8 @@ public class DocumentProperties {
     this.region = region == null || region.isBlank() ? "sa-east-1" : region.trim();
     this.endpoint = endpoint == null ? "" : endpoint.trim();
     this.uploadTtlMinutes = uploadTtlMinutes;
-    this.downloadTtlMinutes = downloadTtlMinutes;
+    // M13: presigned URLs cannot be revoked; keep TTL short and capped.
+    this.downloadTtlMinutes = Math.max(1, Math.min(5, downloadTtlMinutes));
     this.maxSizeBytes = maxSizeBytes;
     this.pendingUploadCleanupGraceHours =
         pendingUploadCleanupGraceHours < 0 ? 24 : pendingUploadCleanupGraceHours;

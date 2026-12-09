@@ -10,6 +10,8 @@ import java.util.UUID;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest;
 
@@ -94,12 +96,26 @@ public class ExtractionHandler implements RequestHandler<SQSEvent, Void> {
 
     return new ExtractionService(
         store,
-        document -> s3.getObjectAsBytes(GetObjectRequest.builder()
-                .bucket(bucket)
-                .key(document.storageKey())
-                .versionId(document.storageVersionId())
-                .build())
-            .asByteArray(),
+        document -> {
+          try {
+            return s3.getObjectAsBytes(GetObjectRequest.builder()
+                    .bucket(bucket)
+                    .key(document.storageKey())
+                    .versionId(document.storageVersionId())
+                    .build())
+                .asByteArray();
+          } catch (NoSuchKeyException e) {
+            // M17: the stored original is gone; redelivery cannot fix it.
+            throw new ExtractionFailure("stored_object_missing",
+                "O arquivo armazenado não foi encontrado. Envie o documento novamente.");
+          } catch (S3Exception e) {
+            if (e.statusCode() == 403 || e.statusCode() == 404) {
+              throw new ExtractionFailure("stored_object_missing",
+                  "O arquivo armazenado não foi encontrado. Envie o documento novamente.");
+            }
+            throw e;
+          }
+        },
         new ContentPreparer(),
         new BedrockExtractor(region, modelId),
         new ExtractionOutputParser(),

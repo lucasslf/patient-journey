@@ -230,6 +230,7 @@ jobs:
           bash db/tests/test-0012.sh
           bash db/tests/test-0013.sh
           bash db/tests/test-0014.sh
+          bash db/tests/test-0015.sh
 
   openapi:
     name: openapi

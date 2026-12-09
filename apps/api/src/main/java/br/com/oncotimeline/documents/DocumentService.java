@@ -22,6 +22,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -70,6 +72,9 @@ public class DocumentService {
   private final DocumentProperties properties;
   private final ObjectMapper objectMapper;
   private final TransactionTemplate transactionTemplate;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   public DocumentService(
       DocumentRepository documentRepository,
@@ -492,6 +497,15 @@ public class DocumentService {
         || document.getStatus() == DocumentStatus.PENDING_UPLOAD
         || document.getStatus() == DocumentStatus.UPLOAD_EXPIRED) {
       throw conflict("upload_not_complete", "Este documento ainda não foi enviado.");
+    }
+    if (actorType == AtorTipo.MEDICO) {
+      // M13 TOCTOU: re-read the patient row immediately before presigning,
+      // so a revoke/discharge/deletion committed since the initial guard
+      // check blocks issuance. Residual: an already-issued URL stays valid
+      // until its short TTL (<=5 min, default 2) — S3 presigns cannot be
+      // revoked individually.
+      entityManager.refresh(document.getPatient());
+      patientAccessGuard.requireDoctorAccess(document.getPatient());
     }
     DocumentStorage.PresignedDownload download = documentStorage.createDownloadUrl(
         document.getStorageKey(), document.getStorageVersionId(),

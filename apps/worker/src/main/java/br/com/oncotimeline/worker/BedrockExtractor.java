@@ -26,6 +26,8 @@ import software.amazon.awssdk.services.bedrockruntime.model.OutputFormatStructur
 import software.amazon.awssdk.services.bedrockruntime.model.OutputFormatType;
 import software.amazon.awssdk.services.bedrockruntime.model.StopReason;
 import software.amazon.awssdk.services.bedrockruntime.model.SystemContentBlock;
+import software.amazon.awssdk.services.bedrockruntime.model.ValidationException;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 
 /**
  * Amazon Bedrock Converse with structured outputs. Authentication is the
@@ -59,12 +61,29 @@ public class BedrockExtractor implements Extractor {
 
   @Override
   public ModelOutput extract(List<ContentPreparer.PreparedContent> parts) {
-    ConverseResponse response = client.converse(buildRequest(modelId, parts));
+    ConverseResponse response;
+    try {
+      response = client.converse(buildRequest(modelId, parts));
+    } catch (ValidationException e) {
+      // M17: permanent request rejection (bad/oversized content) will fail
+      // identically on every redelivery; fail terminally now instead of
+      // retrying for ~1h. Throttling/5xx stay retryable via propagation.
+      throw new ExtractionFailure("extraction_rejected",
+          "Não foi possível processar este documento. "
+              + "Envie somente as páginas do exame ou uma foto mais nítida.");
+    } catch (AwsServiceException e) {
+      if (e.statusCode() == 403 || e.statusCode() == 404) {
+        throw new ExtractionFailure("extraction_unavailable",
+            "Não foi possível processar este documento no momento. "
+                + "Tente enviar novamente mais tarde.");
+      }
+      throw e;
+    }
     StopReason stopReason = response.stopReason();
     if (stopReason == StopReason.MAX_TOKENS
         || stopReason == StopReason.CONTENT_FILTERED
         || stopReason == StopReason.GUARDRAIL_INTERVENED) {
-      throw new ExtractionFailure("extraction_incomplete",
+      throw ExtractionFailure.retryable("extraction_incomplete",
           "Não foi possível concluir a extração deste documento. "
               + "Envie somente as páginas do exame ou uma foto mais nítida.");
     }
@@ -78,7 +97,7 @@ public class BedrockExtractor implements Extractor {
       }
     }
     if (json == null) {
-      throw new ExtractionFailure("invalid_extraction_output",
+      throw ExtractionFailure.retryable("invalid_extraction_output",
           "Não foi possível extrair os dados deste documento. Tente enviar novamente.");
     }
     Integer inputTokens = response.usage() == null ? null : response.usage().inputTokens();
