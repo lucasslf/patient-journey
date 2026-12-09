@@ -139,6 +139,7 @@ class ContentPreparerTest {
     // Absurd header dimensions fail before any decode.
     byte[] huge = webp.clone();
     huge[24] = (byte) 0xFF; huge[25] = (byte) 0xFF; huge[26] = 0x03; // width-1 ~262k
+    huge[27] = (byte) 0xFF; huge[28] = (byte) 0xFF; huge[29] = 0x03; // height-1 ~262k
     ExtractionFailure failure = assertThrows(ExtractionFailure.class,
         () -> preparer.prepare(document("image/webp", huge.length), huge));
     assertEquals("image_too_large", failure.code());
