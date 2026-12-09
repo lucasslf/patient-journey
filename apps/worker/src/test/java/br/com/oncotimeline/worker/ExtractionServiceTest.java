@@ -156,7 +156,6 @@ class ExtractionServiceTest {
   }
 
   @Test
-  @Test
   void consentRevokedAfterClaimBlocksModelCall() {
     store.claim = new DocumentStore.Claim(
         DocumentStore.ClaimOutcome.CLAIMED, document("image/png", TINY_PNG.length));
