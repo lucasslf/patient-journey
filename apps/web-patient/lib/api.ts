@@ -150,6 +150,7 @@ export interface LabResult {
 export interface PatientDocument extends DocumentSummary {
   objectiveData: Record<string, unknown>;
   labResults: LabResult[];
+  extractionLegibility: string | null;
 }
 
 export interface DocumentList {

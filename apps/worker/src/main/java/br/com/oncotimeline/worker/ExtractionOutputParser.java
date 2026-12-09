@@ -2,6 +2,7 @@ package br.com.oncotimeline.worker;
 
 import br.com.oncotimeline.documents.DocumentCategory;
 import br.com.oncotimeline.documents.LabResultInput;
+import br.com.oncotimeline.documents.LabPlausibility;
 import br.com.oncotimeline.documents.LabResultNormalizer;
 import br.com.oncotimeline.documents.ObjectiveFieldPolicy;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -83,7 +84,21 @@ public class ExtractionOutputParser {
       if ("clear".equals(legibility)) {
         legibility = "partial";
       }
-      addPartialField(objectiveData);
+    }
+    // M7: partial/illegible must be visible, not only audit metadata.
+    if (!"clear".equals(legibility)) {
+      addObjectiveField(objectiveData,
+          "illegible".equals(legibility) ? "Leitura difícil" : "Leitura parcial",
+          "Parte deste documento pode não ter sido lida automaticamente; "
+              + "confira o documento original.");
+    }
+    // M8: implausible/suspicious values flagged, never silently trusted.
+    var flagged = labResults.stream().filter(LabPlausibility::needsReview)
+        .map(r -> r.parameterName()).distinct().toList();
+    if (!flagged.isEmpty()) {
+      addObjectiveField(objectiveData, "Valor a conferir",
+          "Valor possivelmente lido incorretamente (confira o original): "
+              + String.join(", ", flagged) + ".");
     }
 
     return new ParsedExtraction(
@@ -144,13 +159,17 @@ public class ExtractionOutputParser {
     return new LabInputs(inputs, skipped);
   }
 
-  private void addPartialField(ObjectNode objectiveData) {
+  private void addObjectiveField(ObjectNode objectiveData, String name, String value) {
     ArrayNode fields = objectiveData.has("fields") && objectiveData.get("fields").isArray()
         ? (ArrayNode) objectiveData.get("fields") : objectMapper.createArrayNode();
+    for (JsonNode field : fields) {
+      if (name.equals(field.path("name").asText(null))) {
+        return;
+      }
+    }
     ObjectNode entry = objectMapper.createObjectNode();
-    entry.put("name", "Leitura parcial");
-    entry.put("value",
-        "Algumas linhas não puderam ser lidas automaticamente; confira o documento original.");
+    entry.put("name", name);
+    entry.put("value", value);
     fields.add(entry);
     objectiveData.set("fields", fields);
   }

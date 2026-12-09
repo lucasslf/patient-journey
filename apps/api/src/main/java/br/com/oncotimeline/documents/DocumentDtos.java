@@ -229,6 +229,7 @@ public final class DocumentDtos {
       long sizeBytes,
       Map<String, Object> objectiveData,
       List<LabResultView> labResults,
+      String extractionLegibility,
       Instant patientConfirmedAt,
       Instant createdAt,
       Instant updatedAt) {
@@ -258,6 +259,7 @@ public final class DocumentDtos {
       boolean relevant,
       boolean includeInReport,
       List<LabAlertDtos.LabAlertView> alerts,
+      String extractionLegibility,
       Instant createdAt,
       Instant updatedAt) {
   }

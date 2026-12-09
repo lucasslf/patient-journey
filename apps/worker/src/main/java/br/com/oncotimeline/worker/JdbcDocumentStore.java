@@ -109,6 +109,7 @@ public class JdbcDocumentStore implements DocumentStore {
                    document_date = COALESCE(document_date, ?),
                    objective_data = ?::jsonb,
                    doctor_only_data = ?::jsonb,
+                   extraction_legibility = ?,
                    status = 'EXTRACTED',
                    extracted_at = now(),
                    extraction_error = NULL,
@@ -131,8 +132,9 @@ public class JdbcDocumentStore implements DocumentStore {
           }
           statement.setString(3, extraction.objectiveDataJson());
           statement.setString(4, extraction.doctorOnlyDataJson());
-          statement.setObject(5, document.id());
-          statement.setObject(6, claimToken);
+          statement.setString(5, extraction.legibility());
+          statement.setObject(6, document.id());
+          statement.setObject(7, claimToken);
           if (statement.executeUpdate() == 0) {
             connection.rollback();
             return false;
@@ -293,22 +295,35 @@ public class JdbcDocumentStore implements DocumentStore {
     UUID doctorId = doctorId(connection, document.patientId());
     Map<String, UUID> labResultIds = labResultIds(connection, document.id());
     Map<String, CriticalLabAlertEvaluator.Candidate> candidates = new LinkedHashMap<>();
+    Map<String, NormalizedLabResult> candidateResults = new LinkedHashMap<>();
     for (NormalizedLabResult result : extraction.labResults()) {
       CriticalLabAlertEvaluator.evaluate(result)
-          .ifPresent(candidate -> candidates.put(candidate.ruleCode(), candidate));
+          .ifPresent(candidate -> {
+            candidates.put(candidate.ruleCode(), candidate);
+            candidateResults.put(candidate.ruleCode(), result);
+          });
     }
 
     Map<String, OpenAlert> openByRule = openAlerts(connection, document.id());
     for (CriticalLabAlertEvaluator.Candidate candidate : candidates.values()) {
       UUID labResultId = labResultIds.get(candidate.parameterCode() + "|" + candidate.unit());
       OpenAlert existing = openByRule.remove(candidate.ruleCode());
+      NormalizedLabResult source = candidateResults.get(candidate.ruleCode());
       if (existing == null) {
-        UUID alertId = insertLabAlert(connection, document, doctorId, labResultId, candidate);
+        if (suppressCreation(connection, document, candidate, source)) {
+          continue;
+        }
+        UUID alertId = insertLabAlert(
+            connection, document, doctorId, labResultId, candidate, source, extraction);
         auditLabAlert(connection, document, alertId, "lab_alert.created",
             Map.of("ruleCode", candidate.ruleCode()));
       } else if (snapshotChanged(existing, labResultId, candidate)) {
-        updateLabAlert(connection, existing.id(), labResultId, candidate);
-        auditLabAlert(connection, document, existing.id(), "lab_alert.updated",
+        boolean reactivate = "ACKNOWLEDGED".equals(existing.status())
+            && materiallyWorse(existing.valueNumeric(), candidate.valueNumeric());
+        updateLabAlert(connection, existing.id(), labResultId, candidate, source,
+            extraction, reactivate);
+        auditLabAlert(connection, document, existing.id(),
+            reactivate ? "lab_alert.reactivated" : "lab_alert.updated",
             Map.of("ruleCode", candidate.ruleCode()));
       }
     }
@@ -367,7 +382,8 @@ public class JdbcDocumentStore implements DocumentStore {
     Map<String, OpenAlert> alerts = new LinkedHashMap<>();
     String sql = """
         SELECT id, lab_result_id, rule_code, parameter_code, parameter_name,
-               value_numeric, comparator, unit, threshold_numeric, source_state
+               value_numeric, comparator, unit, threshold_numeric, source_state,
+               status::text AS status
           FROM lab_alerts
          WHERE document_id = ? AND status IN ('ACTIVE', 'ACKNOWLEDGED')
         """;
@@ -385,7 +401,8 @@ public class JdbcDocumentStore implements DocumentStore {
               rows.getString("comparator"),
               rows.getString("unit"),
               rows.getBigDecimal("threshold_numeric"),
-              rows.getString("source_state"));
+              rows.getString("source_state"),
+              rows.getString("status"));
           alerts.put(alert.ruleCode(), alert);
         }
       }
@@ -409,13 +426,16 @@ public class JdbcDocumentStore implements DocumentStore {
       WorkerDocument document,
       UUID doctorId,
       UUID labResultId,
-      CriticalLabAlertEvaluator.Candidate candidate) throws SQLException {
+      CriticalLabAlertEvaluator.Candidate candidate,
+      NormalizedLabResult source,
+      ParsedExtraction extraction) throws SQLException {
     String sql = """
         INSERT INTO lab_alerts (
             patient_id, doctor_id, document_id, lab_result_id, rule_code,
             parameter_code, parameter_name, value_numeric, comparator, unit,
-            threshold_numeric, status, source_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'EXTRACTED')
+            threshold_numeric, status, source_state,
+            extraction_legibility, original_unit, result_date)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'EXTRACTED', ?, ?, ?)
         RETURNING id
         """;
     try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -430,6 +450,15 @@ public class JdbcDocumentStore implements DocumentStore {
       statement.setString(9, candidate.comparator());
       statement.setString(10, candidate.unit());
       statement.setBigDecimal(11, candidate.threshold());
+      statement.setString(12, extraction.legibility());
+      statement.setString(13, source == null ? null : source.originalUnit());
+      LocalDate resultDate = source != null && source.resultDate() != null
+          ? source.resultDate() : extraction.documentDate();
+      if (resultDate == null) {
+        statement.setNull(14, Types.DATE);
+      } else {
+        statement.setDate(14, Date.valueOf(resultDate));
+      }
       try (ResultSet rows = statement.executeQuery()) {
         rows.next();
         return rows.getObject("id", UUID.class);
@@ -441,7 +470,10 @@ public class JdbcDocumentStore implements DocumentStore {
       Connection connection,
       UUID alertId,
       UUID labResultId,
-      CriticalLabAlertEvaluator.Candidate candidate) throws SQLException {
+      CriticalLabAlertEvaluator.Candidate candidate,
+      NormalizedLabResult source,
+      ParsedExtraction extraction,
+      boolean reactivate) throws SQLException {
     String sql = """
         UPDATE lab_alerts
            SET lab_result_id = ?,
@@ -450,7 +482,13 @@ public class JdbcDocumentStore implements DocumentStore {
                comparator = ?,
                unit = ?,
                threshold_numeric = ?,
-               source_state = 'EXTRACTED'
+               source_state = 'EXTRACTED',
+               extraction_legibility = ?,
+               original_unit = ?,
+               result_date = ?,
+               status = CASE WHEN ? THEN 'ACTIVE'::lab_alert_status ELSE status END,
+               acknowledged_at = CASE WHEN ? THEN NULL ELSE acknowledged_at END,
+               acknowledged_by = CASE WHEN ? THEN NULL ELSE acknowledged_by END
          WHERE id = ?
         """;
     try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -460,7 +498,19 @@ public class JdbcDocumentStore implements DocumentStore {
       statement.setString(4, candidate.comparator());
       statement.setString(5, candidate.unit());
       statement.setBigDecimal(6, candidate.threshold());
-      statement.setObject(7, alertId);
+      statement.setString(7, extraction.legibility());
+      statement.setString(8, source == null ? null : source.originalUnit());
+      LocalDate resultDate = source != null && source.resultDate() != null
+          ? source.resultDate() : extraction.documentDate();
+      if (resultDate == null) {
+        statement.setNull(9, Types.DATE);
+      } else {
+        statement.setDate(9, Date.valueOf(resultDate));
+      }
+      statement.setBoolean(10, reactivate);
+      statement.setBoolean(11, reactivate);
+      statement.setBoolean(12, reactivate);
+      statement.setObject(13, alertId);
       statement.executeUpdate();
     }
   }
@@ -514,7 +564,74 @@ public class JdbcDocumentStore implements DocumentStore {
       String comparator,
       String unit,
       BigDecimal thresholdNumeric,
-      String sourceState) {
+      String sourceState,
+      String status) {
+  }
+
+  static boolean materiallyWorse(BigDecimal previous, BigDecimal current) {
+    return previous != null && current != null && previous.signum() > 0
+        && current.compareTo(previous.multiply(new BigDecimal("0.8"))) <= 0;
+  }
+
+  /** M5/M9: no resurrection, duplicate-exam, or stale fresh badges. */
+  private boolean suppressCreation(
+      Connection connection, WorkerDocument document,
+      CriticalLabAlertEvaluator.Candidate candidate, NormalizedLabResult source)
+      throws SQLException {
+    LocalDate resultDate = source != null ? source.resultDate() : null;
+    String resolvedSql = """
+        SELECT value_numeric FROM lab_alerts
+         WHERE document_id = ? AND rule_code = ? AND status = 'RESOLVED'
+         ORDER BY resolved_at DESC NULLS LAST, id DESC LIMIT 1
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(resolvedSql)) {
+      statement.setObject(1, document.id());
+      statement.setString(2, candidate.ruleCode());
+      try (ResultSet rows = statement.executeQuery()) {
+        if (rows.next()
+            && !materiallyWorse(rows.getBigDecimal(1), candidate.valueNumeric())) {
+          return true;
+        }
+      }
+    }
+    if (resultDate == null) {
+      return false;
+    }
+    String duplicateSql = """
+        SELECT 1 FROM lab_alerts
+         WHERE patient_id = ? AND rule_code = ? AND value_numeric = ?
+           AND comparator = ? AND unit = ? AND result_date = ?
+           AND status IN ('ACTIVE', 'ACKNOWLEDGED') AND document_id <> ?
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(duplicateSql)) {
+      statement.setObject(1, document.patientId());
+      statement.setString(2, candidate.ruleCode());
+      statement.setBigDecimal(3, candidate.valueNumeric());
+      statement.setString(4, candidate.comparator());
+      statement.setString(5, candidate.unit());
+      statement.setDate(6, Date.valueOf(resultDate));
+      statement.setObject(7, document.id());
+      try (ResultSet rows = statement.executeQuery()) {
+        if (rows.next()) {
+          return true;
+        }
+      }
+    }
+    String staleSql = """
+        SELECT 1 FROM lab_results
+         WHERE patient_id = ? AND parameter_code = ? AND unit = ?
+           AND comparator = '=' AND value_numeric >= ? AND result_date > ?
+        """;
+    try (PreparedStatement statement = connection.prepareStatement(staleSql)) {
+      statement.setObject(1, document.patientId());
+      statement.setString(2, candidate.parameterCode());
+      statement.setString(3, candidate.unit());
+      statement.setBigDecimal(4, candidate.threshold());
+      statement.setDate(5, Date.valueOf(resultDate));
+      try (ResultSet rows = statement.executeQuery()) {
+        return rows.next();
+      }
+    }
   }
 
   private void audit(

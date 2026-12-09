@@ -212,6 +212,11 @@ export interface LabAlert {
   thresholdNumeric: number;
   status: LabAlertStatus;
   sourceState: LabAlertSourceState;
+  needsDoctorReview: boolean;
+  reviewReason: string | null;
+  extractionLegibility: string | null;
+  originalUnit: string | null;
+  resultDate: string | null;
   createdAt: string;
   updatedAt: string;
   acknowledgedAt: string | null;
@@ -252,6 +257,7 @@ export interface DoctorDocument extends DoctorDocumentSummary {
   extractedAt: string | null;
   doctorValidatedBy: string | null;
   alerts: LabAlert[];
+  extractionLegibility: string | null;
 }
 
 export interface LabResultInput {

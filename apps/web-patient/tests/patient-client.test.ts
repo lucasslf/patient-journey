@@ -283,6 +283,7 @@ test("confirm payload preserves unknown objective fields and lab originals", () 
       updatedAt: "2026-12-01T00:00:00Z",
       objectiveData: {},
       labResults: [],
+      extractionLegibility: "clear",
     },
     { title: "Hemograma", category: "laboratory", documentDate: "2026-12-01" },
     objective,

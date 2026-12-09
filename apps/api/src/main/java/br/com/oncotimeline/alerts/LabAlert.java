@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -111,6 +112,22 @@ public class LabAlert {
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "resolved_by")
   private Doctor resolvedBy;
+
+  /** Patient corrected an unseen alert: badge stays until doctor acks (M6). */
+  @Column(name = "needs_doctor_review", nullable = false)
+  private boolean needsDoctorReview;
+
+  @Column(name = "review_reason")
+  private String reviewReason;
+
+  @Column(name = "extraction_legibility")
+  private String extractionLegibility;
+
+  @Column(name = "original_unit")
+  private String originalUnit;
+
+  @Column(name = "result_date")
+  private LocalDate resultDate;
 
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)

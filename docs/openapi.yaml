@@ -2431,6 +2431,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LabResult'
+        extractionLegibility: { type: string, nullable: true, enum: [clear, partial, illegible, null] }
         patientConfirmedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2463,6 +2464,7 @@ components:
           items:
             $ref: '#/components/schemas/LabResult'
         extractionError: { type: string, nullable: true }
+        extractionLegibility: { type: string, nullable: true, enum: [clear, partial, illegible, null] }
         uploadedAt: { type: string, format: date-time, nullable: true }
         queuedAt: { type: string, format: date-time, nullable: true }
         extractedAt: { type: string, format: date-time, nullable: true }
@@ -2745,6 +2747,11 @@ components:
           $ref: '#/components/schemas/LabAlertStatus'
         sourceState:
           $ref: '#/components/schemas/LabAlertSourceState'
+        needsDoctorReview: { type: boolean }
+        reviewReason: { type: string, nullable: true }
+        extractionLegibility: { type: string, nullable: true, enum: [clear, partial, illegible, null] }
+        originalUnit: { type: string, nullable: true }
+        resultDate: { type: string, format: date, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         acknowledgedAt: { type: string, format: date-time, nullable: true }

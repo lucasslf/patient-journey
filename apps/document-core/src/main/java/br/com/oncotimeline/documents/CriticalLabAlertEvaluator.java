@@ -38,6 +38,10 @@ public final class CriticalLabAlertEvaluator {
     if (parameterCode == null || valueNumeric == null || unit == null) {
       return Optional.empty();
     }
+    // M8: absurd values (negative/zero/decimal-slip) never fire an alert.
+    if (LabPlausibility.isHardImplausible(parameterCode, valueNumeric, unit)) {
+      return Optional.empty();
+    }
     return RULES.stream()
         .filter(rule -> rule.parameterCode().equals(parameterCode))
         .filter(rule -> rule.unit().equals(unit))

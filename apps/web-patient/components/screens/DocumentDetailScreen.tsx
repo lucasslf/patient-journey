@@ -271,6 +271,13 @@ export function DocumentDetailScreen() {
               {t("falhou")}
             </p>
           ) : null}
+          {document.extractionLegibility &&
+          document.extractionLegibility !== "clear" ? (
+            <p className="notice" role="status">
+              Parte deste documento pode não ter sido lida automaticamente.
+              Confira os dados abaixo com o documento original.
+            </p>
+          ) : null}
           {document.status === "pending_upload" ? (
             <p className="notice" role="status">
               {t("aguardandoEnvio")}

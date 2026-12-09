@@ -520,3 +520,25 @@ ao construir a fundação, com o motivo e o que ficou aberto.
   bloqueadores externos (respostas dos médicos, revisão jurídica LGPD,
   domínio/caixa de privacidade, reset por e-mail, contatos/drill, médicos
   verem o produto, hold de produção).
+
+## Adversarial mediums 2 — correção de alertas (2026-12-09)
+
+- **M5:** alerta resolvido não ressuscita em revalidação rotineira; só valor
+  materialmente pior (≥20% abaixo do snapshot resolvido) reabre. Alerta
+  reconhecido que piora na mesma margem volta a selo ativo.
+- **M6:** correção do paciente sobre alerta ativo ainda não visto pelo
+  médico não resolve em silêncio: selo permanece com
+  `needsDoctorReview` até o médico reconhecer/resolver.
+- **M7:** legibilidade da extração persistida e visível (paciente e médico);
+  DTO do alerta carrega legibilidade, data do exame e unidade original;
+  confirmar/validar com `labResults: null` não promove o rótulo de origem.
+- **M8:** guardrails de plausibilidade apenas para valores absurdos
+  (negativo, zero, percentual >100, ordens de magnitude impossíveis — ex.
+  Hb 65 g/dL): não disparam alerta e são sinalizados "Valor a conferir";
+  desvio extremo da faixa de referência sinaliza, mas alerta crítico
+  continua disparando. Sem cortes clínicos inventados.
+- **M9:** mesmo exame enviado duas vezes não duplica selo (contagem por
+  impressão digital do exame); crítico antigo superado por resultado normal
+  mais novo não gera selo novo; V14 resolve alertas abertos de pacientes
+  com consentimento revogado/exclusão pedida (alta médica não resolve:
+  selo fica invisível até religação).

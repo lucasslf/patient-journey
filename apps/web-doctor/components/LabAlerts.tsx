@@ -70,7 +70,18 @@ export function LabAlerts({
                   · {formatDate(alert.documentDate)} ·{" "}
                 </>
               ) : null}
-              {LAB_ALERT_SOURCE_LABELS[alert.sourceState]} · alerta criado em{" "}
+              {LAB_ALERT_SOURCE_LABELS[alert.sourceState]}
+              {alert.needsDoctorReview
+                ? " · paciente corrigiu valor antes de você ver — confira"
+                : ""}
+              {alert.extractionLegibility && alert.extractionLegibility !== "clear"
+                ? " · leitura parcial/difícil do documento"
+                : ""}
+              {alert.resultDate ? ` · exame de ${formatDate(alert.resultDate)}` : ""}
+              {alert.originalUnit && alert.originalUnit !== alert.unit
+                ? ` · unidade original ${alert.originalUnit}`
+                : ""}{" "}
+              · alerta criado em{" "}
               {formatDateTime(alert.createdAt)}
               {alert.acknowledgedAt
                 ? ` · reconhecido em ${formatDateTime(alert.acknowledgedAt)}`
