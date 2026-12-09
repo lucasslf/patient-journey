@@ -82,7 +82,7 @@ resource "aws_cloudfront_distribution" "main" {
     origin_id   = "alb"
 
     dynamic "custom_header" {
-      for_each = var.origin_verify_secret != "" ? [1] : []
+      for_each = nonsensitive(var.origin_verify_secret) != "" ? toset(["enabled"]) : toset([])
       content {
         name  = "X-Origin-Verify"
         value = var.origin_verify_secret

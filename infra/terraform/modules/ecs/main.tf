@@ -272,14 +272,14 @@ resource "aws_lb_listener" "http" {
   protocol          = "HTTP"
 
   dynamic "default_action" {
-    for_each = var.origin_verify_secret == "" ? [1] : []
+    for_each = nonsensitive(var.origin_verify_secret) == "" ? toset(["enabled"]) : toset([])
     content {
       type             = "forward"
       target_group_arn = aws_lb_target_group.web.arn
     }
   }
   dynamic "default_action" {
-    for_each = var.origin_verify_secret != "" ? [1] : []
+    for_each = nonsensitive(var.origin_verify_secret) != "" ? toset(["enabled"]) : toset([])
     content {
       type = "fixed-response"
       fixed_response {
@@ -292,7 +292,7 @@ resource "aws_lb_listener" "http" {
 }
 
 resource "aws_lb_listener_rule" "api" {
-  count        = var.origin_verify_secret == "" ? 1 : 0
+  count        = nonsensitive(var.origin_verify_secret) == "" ? 1 : 0
   listener_arn = aws_lb_listener.http.arn
   priority     = 10
 
@@ -313,7 +313,7 @@ resource "aws_lb_listener_rule" "api" {
 # group; everything else hits the listener default 403. This stops other
 # CloudFront distributions (same prefix list) reaching the ALB directly.
 resource "aws_lb_listener_rule" "api_origin_auth" {
-  count        = var.origin_verify_secret != "" ? 1 : 0
+  count        = nonsensitive(var.origin_verify_secret) != "" ? 1 : 0
   listener_arn = aws_lb_listener.http.arn
   priority     = 5
   action {
@@ -331,7 +331,7 @@ resource "aws_lb_listener_rule" "api_origin_auth" {
   }
 }
 resource "aws_lb_listener_rule" "web_origin_auth" {
-  count        = var.origin_verify_secret != "" ? 1 : 0
+  count        = nonsensitive(var.origin_verify_secret) != "" ? 1 : 0
   listener_arn = aws_lb_listener.http.arn
   priority     = 6
   action {
