@@ -80,6 +80,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
 
   long countByPatientId(UUID patientId);
 
+  long countByPatientIdAndCreatedAtAfter(UUID patientId, java.time.Instant after);
+
   List<Document> findByPatientIdOrderByCreatedAtAscIdAsc(UUID patientId, Pageable pageable);
 
   List<Document> findByPatientIdAndStatusInOrderByCreatedAtAscIdAsc(

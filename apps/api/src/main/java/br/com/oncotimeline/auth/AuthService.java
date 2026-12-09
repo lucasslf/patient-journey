@@ -42,7 +42,7 @@ public class AuthService {
   // Valid BCrypt hash used only to spend comparable time when the account
   // does not exist / is inactive, keeping login errors generic.
   private static final String DUMMY_PASSWORD_HASH =
-      "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+      "$2a$12$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
   private final UserRepository userRepository;
   private final DoctorRepository doctorRepository;

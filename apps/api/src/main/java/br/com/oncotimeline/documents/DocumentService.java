@@ -114,6 +114,12 @@ public class DocumentService {
     String contentType = normalizeContentType(request.contentType());
     String extension = validateUpload(filename, contentType, request.sizeBytes());
     validateDocumentDate(request.documentDate());
+    // Cost/abuse quota (lows): extraction is per-upload model spend.
+    if (documentRepository.countByPatientIdAndCreatedAtAfter(
+        patient.getId(), java.time.Instant.now().minus(java.time.Duration.ofDays(1))) >= 50) {
+      throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "upload_quota",
+          "Limite diário de envios atingido. Tente novamente amanhã.");
+    }
 
     String storageKey = "documents/" + UUID.randomUUID() + "/original." + extension;
     DocumentStorage.PresignedUpload upload =

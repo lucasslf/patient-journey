@@ -26,6 +26,7 @@ export function InviteManager({
   const [error, setError] = useState<unknown>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -61,8 +62,10 @@ export function InviteManager({
     try {
       await navigator.clipboard.writeText(created.link);
       setCopied(true);
+      setCopyFailed(false);
     } catch {
       setCopied(false);
+      setCopyFailed(true);
     }
   }
 
@@ -103,7 +106,7 @@ export function InviteManager({
               onFocus={(event) => event.currentTarget.select()}
             />
             <button className="button button-secondary" type="button" onClick={copyLink}>
-              {copied ? "Copiado" : "Copiar"}
+              {copied ? "Copiado" : copyFailed ? "Copiar falhou — copie manualmente" : "Copiar"}
             </button>
             <button
               className="button button-ghost"

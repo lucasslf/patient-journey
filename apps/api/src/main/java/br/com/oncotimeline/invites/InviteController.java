@@ -4,6 +4,7 @@ import br.com.oncotimeline.domain.InviteStatus;
 import br.com.oncotimeline.security.SecurityUtils;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,7 +29,7 @@ public class InviteController {
 
   @PostMapping
   public ResponseEntity<InviteDtos.ConviteCriado> criar() {
-    return ResponseEntity.status(HttpStatus.CREATED)
+    return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
         .body(inviteService.criarConvite(SecurityUtils.currentUserId()));
   }
 
@@ -53,7 +54,7 @@ public class InviteController {
 
   @PostMapping("/{inviteId}/reemitir")
   public ResponseEntity<InviteDtos.ConviteCriado> reemitir(@PathVariable UUID inviteId) {
-    return ResponseEntity.status(HttpStatus.CREATED)
+    return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
         .body(inviteService.reemitirConvite(SecurityUtils.currentUserId(), inviteId));
   }
 }

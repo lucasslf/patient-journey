@@ -877,3 +877,7 @@ th {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   line-height: 1.5;
 }
+
+.skip-link{position:absolute;left:-9999px;top:0;background:#fff;padding:.75rem 1rem;z-index:10}
+.skip-link:focus{left:0}
+input[type="checkbox"]{width:1.35rem;height:1.35rem;flex:none}

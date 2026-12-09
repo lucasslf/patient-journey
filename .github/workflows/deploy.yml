@@ -20,10 +20,9 @@ on:
 permissions:
   contents: read
 
-# M3: never let two deploys interleave applies against the same state.
-concurrency:
-  group: deploy-main
-  cancel-in-progress: false
+# M3 + lows: concurrency is per-environment at job level. A workflow-level
+# group let a run waiting on production approval block every later staging
+# deploy; job-level groups serialize applies per environment only.
 
 env:
   AWS_REGION: sa-east-1
@@ -45,7 +44,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
       - name: build do worker de extração (worker.zip)
         working-directory: apps
         run: mvn -B -ntp package -DskipTests -pl worker -am
@@ -96,8 +94,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web-patient/package-lock.json
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -115,6 +111,9 @@ jobs:
     needs: build-worker
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -195,6 +194,9 @@ jobs:
     needs: [terraform-staging, build-api-image]
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -232,6 +234,9 @@ jobs:
     needs: [terraform-staging, build-web-image]
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -270,6 +275,9 @@ jobs:
     needs: [terraform-staging, deploy-api-staging, deploy-web-staging, build-worker, build-pwa]
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -347,6 +355,9 @@ jobs:
     needs: [deploy-staging, build-worker]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -418,6 +429,9 @@ jobs:
     needs: [terraform-production, build-api-image]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -455,6 +469,9 @@ jobs:
     needs: [terraform-production, build-web-image]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -493,6 +510,9 @@ jobs:
     needs: [terraform-production, deploy-api-production, deploy-web-production, build-worker, build-pwa]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write

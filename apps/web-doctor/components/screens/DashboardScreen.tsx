@@ -138,7 +138,7 @@ export function DashboardScreen() {
         <div className="stat card stat-alert">
           <span>Alertas críticos ativos</span>
           <strong>{totals ? activeAlerts : "—"}</strong>
-          <small>todos os pacientes com acesso clínico ativo; selo vermelho ao lado do nome</small>
+          <small>todos os pacientes com acesso clínico ativo; alerta crítico ao lado do nome</small>
         </div>
         <div className="stat card">
           <span>Conferência opcional</span>

@@ -45,7 +45,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AccountPurgeService {
 
   private static final Logger log = LoggerFactory.getLogger(AccountPurgeService.class);
-  private static final int BATCH_SIZE = 20;
+  private static final int BATCH_SIZE = 100;
   private static final Duration LEASE = Duration.ofHours(1);
 
   private final PatientRepository patientRepository;

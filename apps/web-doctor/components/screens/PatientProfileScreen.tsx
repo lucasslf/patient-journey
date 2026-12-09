@@ -264,7 +264,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     try {
       if (action === "acknowledge") {
         await doctorApi().acknowledgeAlert(alert.id);
-        setNotice("Alerta reconhecido. O selo vermelho foi removido deste paciente.");
+        setNotice("Alerta reconhecido. O alerta crítico foi removido deste paciente.");
       } else {
         await doctorApi().resolveAlert(alert.id);
         setNotice("Alerta resolvido.");
@@ -352,7 +352,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
           <section className="card" aria-labelledby="patient-alerts-title">
             <h2 id="patient-alerts-title">Alertas laboratoriais críticos</h2>
             <p className="muted">
-              Visíveis só para você. Reconhecer remove o selo vermelho; corrigir o
+              Visíveis só para você. Reconhecer remove o alerta crítico; corrigir o
               valor para fora do limiar resolve automaticamente. Um exame novo normal
               não apaga um alerta antigo não reconhecido.
             </p>

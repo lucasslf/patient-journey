@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { ApiError } from "../lib/api";
 import { navigateTo, patientRoutes } from "../lib/routes";
@@ -10,6 +10,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations("navegacao");
   const tCommon = useTranslations("comum");
   const { state, user, logout } = useAuth();
+  const [pathname, setPathname] = useState("");
+  useEffect(() => setPathname(window.location.pathname), []);
 
   async function handleLogout() {
     await logout().catch(() => undefined);
@@ -18,6 +20,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
       <header className="app-header">
         <a className="brand" href={patientRoutes.home}>
           {tCommon("appNome")}
@@ -33,15 +36,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       {state === "authenticated" ? (
         <nav className="app-nav" aria-label={t("principal")}>
-          <a href={patientRoutes.home}>{t("inicio")}</a>
-          <a href={patientRoutes.library}>{t("biblioteca")}</a>
-          <a href={patientRoutes.upload}>{t("adicionarDocumento")}</a>
-          <a href={patientRoutes.timeline}>{t("linhaDoTempo")}</a>
-          <a href={patientRoutes.journey}>{t("jornada")}</a>
-          <a href={patientRoutes.privacy}>{t("privacidade")}</a>
+          <a href={patientRoutes.home} aria-current={pathname.startsWith(patientRoutes.home) ? "page" : undefined}>{t("inicio")}</a>
+          <a href={patientRoutes.library} aria-current={pathname.startsWith(patientRoutes.library) ? "page" : undefined}>{t("biblioteca")}</a>
+          <a href={patientRoutes.upload} aria-current={pathname.startsWith(patientRoutes.upload) ? "page" : undefined}>{t("adicionarDocumento")}</a>
+          <a href={patientRoutes.timeline} aria-current={pathname.startsWith(patientRoutes.timeline) ? "page" : undefined}>{t("linhaDoTempo")}</a>
+          <a href={patientRoutes.journey} aria-current={pathname.startsWith(patientRoutes.journey) ? "page" : undefined}>{t("jornada")}</a>
+          <a href={patientRoutes.privacy} aria-current={pathname.startsWith(patientRoutes.privacy) ? "page" : undefined}>{t("privacidade")}</a>
         </nav>
       ) : null}
-      <main className="page">
+      <main className="page" id="conteudo">
         {children}
         <footer className="app-footer">
           <p className="muted small">{tCommon("avisoOrganizacao")}</p>
