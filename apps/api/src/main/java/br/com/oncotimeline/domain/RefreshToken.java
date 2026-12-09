@@ -35,6 +35,13 @@ public class RefreshToken {
   @Column(name = "token_hash", nullable = false, unique = true)
   private String tokenHash;
 
+  /**
+   * Rotation family (M11): every successor issued by rotating a token
+   * shares the family, so replaying a revoked token revokes the family.
+   */
+  @Column(name = "family_id", nullable = false)
+  private UUID familyId;
+
   @Column(name = "expira_em", nullable = false)
   private Instant expiraEm;
 

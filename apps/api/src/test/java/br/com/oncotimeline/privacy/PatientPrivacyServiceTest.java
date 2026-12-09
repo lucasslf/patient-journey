@@ -38,6 +38,7 @@ import br.com.oncotimeline.timeline.ManualEvent;
 import br.com.oncotimeline.timeline.ManualEventRepository;
 import br.com.oncotimeline.timeline.ManualEventType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -87,6 +88,14 @@ class PatientPrivacyServiceTest {
     consent = consent(patient);
     lenient().when(patientRepository.findByUserId(patient.getUser().getId()))
         .thenReturn(Optional.of(patient));
+    // M1/M11: privacy mutations lock the patient row; deletion also locks
+    // the user (session) row.
+    lenient().when(patientRepository.findByUserIdForUpdate(patient.getUser().getId()))
+        .thenReturn(Optional.of(patient));
+    lenient().when(userRepository.findByIdForUpdate(patient.getUser().getId()))
+        .thenReturn(Optional.of(patient.getUser()));
+    org.springframework.test.util.ReflectionTestUtils.setField(
+        service, "entityManager", org.mockito.Mockito.mock(EntityManager.class));
   }
 
   @Test

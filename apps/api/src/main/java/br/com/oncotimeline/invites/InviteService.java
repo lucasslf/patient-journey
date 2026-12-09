@@ -81,7 +81,11 @@ public class InviteService {
 
   @Transactional
   public InviteDtos.Convite revogarConvite(UUID doctorUserId, UUID inviteId) {
-    InviteToken invite = findOwnInvite(doctorUserId, inviteId);
+    // M12: same lock order as registration (doctor, then invite), so a
+    // revoke can never overwrite an invite a racing cadastro just
+    // accepted, and vice versa.
+    Doctor doctor = lockDoctor(doctorUserId);
+    InviteToken invite = findOwnInviteForUpdate(doctor, inviteId);
     revogar(invite);
     auditService.registrar(AtorTipo.MEDICO, doctorUserId, "convite.revogado", "convite",
         invite.getId().toString(), null);
@@ -95,7 +99,7 @@ public class InviteService {
   @Transactional
   public InviteDtos.ConviteCriado reemitirConvite(UUID doctorUserId, UUID inviteId) {
     Doctor doctor = lockDoctor(doctorUserId);
-    InviteToken antigo = findOwnInvite(doctorUserId, inviteId);
+    InviteToken antigo = findOwnInviteForUpdate(doctor, inviteId);
     if (antigo.getStatus() != InviteStatus.PENDENTE) {
       throw new ApiException(HttpStatus.CONFLICT, "convite_nao_pendente",
           "Só é possível revogar um convite pendente.");
@@ -179,6 +183,16 @@ public class InviteService {
   private InviteToken findOwnInvite(UUID doctorUserId, UUID inviteId) {
     Doctor doctor = findDoctor(doctorUserId);
     InviteToken invite = inviteTokenRepository.findById(inviteId)
+        .orElseThrow(() -> ApiException.naoEncontrado("Convite não encontrado."));
+    if (!invite.getDoctor().getId().equals(doctor.getId())) {
+      throw ApiException.acessoNegado();
+    }
+    return invite;
+  }
+
+  /** Locked variant for mutations; caller must hold the doctor lock. */
+  private InviteToken findOwnInviteForUpdate(Doctor doctor, UUID inviteId) {
+    InviteToken invite = inviteTokenRepository.findByIdForUpdate(inviteId)
         .orElseThrow(() -> ApiException.naoEncontrado("Convite não encontrado."));
     if (!invite.getDoctor().getId().equals(doctor.getId())) {
       throw ApiException.acessoNegado();
