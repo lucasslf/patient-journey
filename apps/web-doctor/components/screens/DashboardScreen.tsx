@@ -10,8 +10,10 @@ import { ErrorNotice, LoadingNotice, ProtectedDoctor } from "../AppShell";
 import { InviteManager } from "../InviteManager";
 import { PatientCards } from "../PatientCards";
 import { PasswordChangeCard } from "../PasswordChangeCard";
+import { useAuth } from "../AuthProvider";
 
 export function DashboardScreen() {
+  const { user, markPasswordChanged } = useAuth();
   const [data, setData] = useState<PatientList | null>(null);
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -54,8 +56,9 @@ export function DashboardScreen() {
   }, []);
 
   useEffect(() => {
+    if (user?.mustChangePassword) return;
     queueMicrotask(() => void load(appliedQuery));
-  }, [appliedQuery, load]);
+  }, [appliedQuery, load, user?.mustChangePassword]);
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,6 +84,14 @@ export function DashboardScreen() {
     (sum, patient) => sum + patient.activeAlertCount,
     0,
   );
+
+  if (user?.mustChangePassword) {
+    return (
+      <ProtectedDoctor>
+        <PasswordChangeCard forced onChanged={markPasswordChanged} />
+      </ProtectedDoctor>
+    );
+  }
 
   return (
     <ProtectedDoctor>

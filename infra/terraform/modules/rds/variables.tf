@@ -33,6 +33,16 @@ variable "instance_class" {
 
 variable "backup_retention_days" {
   type = number
+
+  validation {
+    condition     = var.backup_retention_days >= 7 && var.backup_retention_days <= 35
+    error_message = "backup_retention_days deve ficar entre 7 e 35."
+  }
+}
+
+variable "multi_az" {
+  type    = bool
+  default = false
 }
 
 variable "deletion_protection" {

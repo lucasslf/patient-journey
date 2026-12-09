@@ -17,7 +17,10 @@ import {
   isProcessingStatus,
   labDraftFromResult,
   objectiveDraftFromData,
+  insertAt,
   pollingDelayMs,
+  shouldStopPolling,
+  type ObjectiveFieldDraft,
   type LabResultDraft,
   type ObjectiveDraft,
 } from "../../lib/documents";
@@ -38,6 +41,16 @@ export function DocumentDetailScreen() {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [pollError, setPollError] = useState(false);
+  const [pollStopped, setPollStopped] = useState(false);
+  const [pollTick, setPollTick] = useState(0);
+  const [removed, setRemoved] = useState<
+    | { kind: "objective"; index: number; item: ObjectiveFieldDraft }
+    | { kind: "lab"; index: number; item: LabResultDraft }
+    | null
+  >(null);
   const pollAttempt = useRef(0);
   const initializedFor = useRef<string | null>(null);
 
@@ -91,28 +104,76 @@ export function DocumentDetailScreen() {
     };
   }, [applyDocument, t]);
 
+  const loadPreview = useCallback(async (doc: PatientDocument) => {
+    if (doc.status === "pending_upload" || doc.status === "upload_expired") {
+      setPreviewUrl(null);
+      return;
+    }
+    try {
+      const result = await patientApi().downloadUrl(doc.id);
+      setPreviewUrl(result.url);
+      setPreviewError(false);
+    } catch {
+      setPreviewUrl(null);
+      setPreviewError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (document) queueMicrotask(() => void loadPreview(document));
+    // Reload only when a different document becomes ready/available; the
+    // short-lived URL is renewed manually from the preview section.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [document?.id, document?.status, loadPreview]);
+
   useEffect(() => {
     if (!documentId || !document || !isProcessingStatus(document.status)) return;
+    if (shouldStopPolling(pollAttempt.current)) {
+      setPollStopped(true);
+      return;
+    }
     let cancelled = false;
     const timer = window.setTimeout(() => {
       patientApi()
         .getDocument(documentId)
         .then((result) => {
           if (cancelled) return;
+          setPollError(false);
           pollAttempt.current = isProcessingStatus(result.status)
             ? pollAttempt.current + 1
             : 0;
+          if (shouldStopPolling(pollAttempt.current)) setPollStopped(true);
           applyDocument(result);
+          setPollTick((tick) => tick + 1);
         })
-        .catch((caught: unknown) => {
-          if (!cancelled) setError(caught);
+        .catch(() => {
+          if (cancelled) return;
+          // Visible, bounded retry: errors count toward the same cap and
+          // retrigger the effect instead of stalling silently (M23).
+          setPollError(true);
+          pollAttempt.current += 1;
+          if (shouldStopPolling(pollAttempt.current)) setPollStopped(true);
+          setPollTick((tick) => tick + 1);
         });
     }, pollingDelayMs(pollAttempt.current));
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [applyDocument, document, documentId]);
+  }, [applyDocument, document, documentId, pollTick]);
+
+  async function retryPolling() {
+    if (!documentId) return;
+    pollAttempt.current = 0;
+    setPollStopped(false);
+    setPollError(false);
+    try {
+      applyDocument(await patientApi().getDocument(documentId));
+    } catch {
+      setPollError(true);
+    }
+    setPollTick((tick) => tick + 1);
+  }
 
   async function handleDownload() {
     if (!document) return;
@@ -141,7 +202,7 @@ export function DocumentDetailScreen() {
         documentDate: documentDate || document.documentDate,
       });
       applyDocument(updated, true);
-      setSuccess(t("confirmado"));
+      setSuccess(t("metadadosSalvos"));
     } catch (caught) {
       setError(caught);
     } finally {
@@ -262,9 +323,20 @@ export function DocumentDetailScreen() {
           </div>
 
           {isProcessingStatus(document.status) ? (
-            <p className="notice" role="status">
-              {t("processando")}
-            </p>
+            <div className="notice" role="status">
+              <p>
+                {pollStopped
+                  ? t("processandoParado")
+                  : pollError
+                    ? t("processandoErro")
+                    : t("processando")}
+              </p>
+              {pollStopped ? (
+                <button className="button" type="button" onClick={() => void retryPolling()}>
+                  {t("verificarNovamente")}
+                </button>
+              ) : null}
+            </div>
           ) : null}
           {document.status === "failed" ? (
             <p className="notice notice-error" role="alert">
@@ -289,9 +361,78 @@ export function DocumentDetailScreen() {
             </p>
           ) : null}
 
+          {document.status !== "pending_upload" &&
+          document.status !== "upload_expired" ? (
+            <section aria-labelledby="original-title">
+              <div className="section-heading">
+                <div>
+                  <h2 id="original-title">{t("originalTitulo")}</h2>
+                  <p className="muted">{t("originalDescricao")}</p>
+                </div>
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => void loadPreview(document)}
+                >
+                  {t("renovarPreview")}
+                </button>
+              </div>
+              {previewUrl && document.contentType === "application/pdf" ? (
+                <iframe
+                  className="document-preview"
+                  src={previewUrl}
+                  title={`${t("originalTitulo")}: ${document.title}`}
+                />
+              ) : previewUrl && document.contentType.startsWith("image/") ? (
+                // Presigned patient original; plain img avoids proxying PHI.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="document-image"
+                  src={previewUrl}
+                  alt={`${t("originalTitulo")}: ${document.title}`}
+                />
+              ) : (
+                <p className="notice" role="status">
+                  {previewError ? t("previewIndisponivel") : tCommon("carregando")}
+                </p>
+              )}
+            </section>
+          ) : null}
+
+          {removed ? (
+            <div className="notice" role="status">
+              <p>{t("removido")}</p>
+              <button
+                className="button"
+                type="button"
+                onClick={() => {
+                  if (removed.kind === "objective" && objective) {
+                    setObjective({
+                      ...objective,
+                      fields: insertAt(objective.fields, removed.index, removed.item),
+                    });
+                  } else if (removed.kind === "lab") {
+                    setLabs((current) => insertAt(current, removed.index, removed.item));
+                  }
+                  setRemoved(null);
+                }}
+              >
+                {t("desfazerRemocao")}
+              </button>
+            </div>
+          ) : null}
+
           <form onSubmit={ready ? handleConfirm : handleMetadataSave}>
             <h2>{t("dadosExtraidos")}</h2>
             {ready ? <p>{t("dadosDescricao")}</p> : null}
+            {ready && objective ? (
+              <p className="muted">
+                {t("resumoConferencia", {
+                  campos: objective.fields.length,
+                  resultados: labs.length,
+                })}
+              </p>
+            ) : null}
             <div className="form-grid">
               <div className="field field-wide">
                 <label htmlFor="title">{t("nome")}</label>
@@ -395,12 +536,13 @@ export function DocumentDetailScreen() {
                         <button
                           className="button button-ghost"
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setRemoved({ kind: "objective", index, item: field });
                             setObjective({
                               ...objective,
                               fields: objective.fields.filter((_, i) => i !== index),
-                            })
-                          }
+                            });
+                          }}
                         >
                           {t("remover")}
                         </button>
@@ -418,7 +560,7 @@ export function DocumentDetailScreen() {
                     })
                   }
                 >
-                  {t("adicionarCampo")}
+                  {t("adicionarCampoObjetivo")}
                 </button>
 
                 <h3>{t("resultadosLaboratoriais")}</h3>
@@ -460,6 +602,9 @@ export function DocumentDetailScreen() {
                           onChange={(event) => updateLab(index, "valueText", event.target.value)}
                         />
                       </div>
+                      <details className="field field-wide">
+                        <summary>{t("referenciaOpcional")}</summary>
+                        <div className="form-grid">
                       <div className="field">
                         <label htmlFor={`lab-reference-low-${index}`}>
                           {t("referenciaMinima")}
@@ -490,11 +635,16 @@ export function DocumentDetailScreen() {
                           onChange={(event) => updateLab(index, "referenceText", event.target.value)}
                         />
                       </div>
+                        </div>
+                      </details>
                     </div>
                     <button
                       className="button button-ghost"
                       type="button"
-                      onClick={() => setLabs(labs.filter((_, i) => i !== index))}
+                      onClick={() => {
+                        setRemoved({ kind: "lab", index, item: lab });
+                        setLabs(labs.filter((_, i) => i !== index));
+                      }}
                     >
                       {t("remover")}
                     </button>
@@ -521,7 +671,7 @@ export function DocumentDetailScreen() {
                     ])
                   }
                 >
-                  {t("adicionarCampo")}
+                  {t("adicionarResultado")}
                 </button>
               </>
             ) : null}

@@ -1,4 +1,4 @@
-# RDS PostgreSQL 16 — single-AZ no piloto (Multi-AZ pós-piloto),
+# RDS PostgreSQL 16 — Multi-AZ opt-in por custo (M20; ver backup-restore),
 # criptografia em repouso, SSL obrigatório, snapshots automáticos.
 # A senha master é gerada aqui e guardada no Secrets Manager; nada de
 # senha em tfvars, variável de ambiente ou repositório (plano técnico §7).
@@ -10,8 +10,9 @@ resource "random_password" "db_master" {
 }
 
 resource "aws_secretsmanager_secret" "db_master" {
-  name        = "${var.project}-${var.environment}-rds-master"
-  description = "Senha master do RDS (${var.project}/${var.environment})."
+  name                    = "${var.project}-${var.environment}-rds-master"
+  description             = "Senha master do RDS (${var.project}/${var.environment})."
+  recovery_window_in_days = 30
 }
 
 resource "aws_secretsmanager_secret_version" "db_master" {
@@ -57,7 +58,7 @@ resource "aws_db_instance" "main" {
   username = var.db_username
   password = random_password.db_master.result
 
-  multi_az            = false
+  multi_az            = var.multi_az
   publicly_accessible = false
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
@@ -71,7 +72,10 @@ resource "aws_db_instance" "main" {
   deletion_protection        = var.deletion_protection
   skip_final_snapshot        = false
   copy_tags_to_snapshot      = true
-  final_snapshot_identifier  = "${var.project}-${var.environment}-db-final"
+  # M20: keep automated backups if the instance is ever deleted; manual
+  # cleanup is an explicit, recorded operator decision (small pilot cost).
+  delete_automated_backups  = false
+  final_snapshot_identifier = "${var.project}-${var.environment}-db-final"
 
   tags = { Name = "${var.project}-${var.environment}-db" }
 }

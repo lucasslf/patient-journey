@@ -1,6 +1,8 @@
 package br.com.oncotimeline.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -163,6 +165,7 @@ class AuthServiceTest {
 
   @Test
   void changePasswordRevokesAllSessionsAndIssuesFreshOne() {
+    patientUser.setMustChangePassword(true);
     when(userRepository.findByIdForUpdate(patientUser.getId())).thenReturn(Optional.of(patientUser));
     when(passwordEncoder.matches("senha-atual-123", "hash-atual")).thenReturn(true);
     when(passwordEncoder.encode("nova-senha-forte-456")).thenReturn("hash-novo");
@@ -171,10 +174,24 @@ class AuthServiceTest {
             "senha-atual-123", "nova-senha-forte-456", "nova-senha-forte-456"),
         "203.0.113.10");
     assertEquals("hash-novo", patientUser.getSenhaHash());
+    assertFalse(patientUser.isMustChangePassword());
+    assertFalse(session.response().usuario().mustChangePassword());
     assertNotNull(session.refreshPlain());
     verify(refreshTokenRepository).revokeAllForUser(eq(patientUser.getId()), any());
     verify(auditService).registrar(any(), eq(patientUser.getId()), eq("senha_alterada"),
         eq("sessao"), eq(null), eq(null));
+  }
+
+  @Test
+  void seededDoctorLoginReportsForcedPasswordChange() {
+    doctorUser.setMustChangePassword(true);
+    when(userRepository.findByEmailIgnoreCase("dra@example.com"))
+        .thenReturn(Optional.of(doctorUser));
+    when(passwordEncoder.matches("senha-inicial-123", "hash-atual")).thenReturn(true);
+    AuthService.IssuedSession session = service.login(
+        new AuthDtos.LoginRequest("dra@example.com", "senha-inicial-123"),
+        "203.0.113.10");
+    assertTrue(session.response().usuario().mustChangePassword());
   }
 
   @Test

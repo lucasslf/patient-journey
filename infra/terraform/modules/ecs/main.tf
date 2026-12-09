@@ -82,8 +82,9 @@ resource "random_password" "jwt_secret" {
 }
 
 resource "aws_secretsmanager_secret" "jwt" {
-  name        = "${var.project}-${var.environment}-jwt-secret"
-  description = "Segredo de assinatura dos JWTs (${var.project}/${var.environment})."
+  name                    = "${var.project}-${var.environment}-jwt-secret"
+  description             = "Segredo de assinatura dos JWTs (${var.project}/${var.environment})."
+  recovery_window_in_days = 30
 }
 
 resource "aws_secretsmanager_secret_version" "jwt" {

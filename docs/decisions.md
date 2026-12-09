@@ -558,3 +558,22 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 - **M17:** classificação de erros corrigida — saída inválida/incompleta do
   modelo é transitória (redelivery até o teto); rejeição permanente do
   provedor e original ausente no S3 falham terminalmente de imediato.
+
+## Adversarial mediums 5 (2026-12-09)
+
+- **Backup (M20):** retenção RDS padrão 7→14 dias (validada 7–35),
+  `delete_automated_backups = false`, segredos com recovery window de 30
+  dias e Multi-AZ como variável opt-in default desligada por custo.
+  Object Lock/replicação cross-region não foram ligados: Object Lock em
+  bucket existente conflita com purga LGPD e pode exigir migração;
+  replicação viola a restrição atual de dados em repouso em `sa-east-1`
+  sem decisão jurídica. Drill cronometrado continua obrigatório e não
+  foi executado por esta mudança.
+- **Paciente (M21/M22/M23):** preview inline do original com renovação,
+  desfazer remoção, labels distintos, referência recolhida, estados
+  honestos de metadados/revogação/vínculo encerrado, contagens de falha/
+  pendente e polling limitado com erro visível e retry manual nos dois apps.
+- **Runbooks/senha inicial (M24):** contatos inexistentes viraram
+  **OWNER DECISION REQUIRED** (sem inventar canais), playbooks ganharam
+  comandos/identificadores e contas semeadas usam
+  `must_change_password` (V16) com bloqueio server-side até a troca.

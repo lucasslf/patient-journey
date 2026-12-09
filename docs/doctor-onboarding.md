@@ -20,9 +20,9 @@ used to create fake users.
    in email, chat, tickets, shell history, or a committed file.
 3. Generate the initial password in a password manager (at least 12
    characters) and share it only through the agreed secure channel. The
-   doctor must replace it on first login via "Alterar senha" on the
-   dashboard (self-service change exists; there is still no email reset —
-   see limitations below).
+   The account is seeded with `must_change_password = TRUE`: the API
+   allows only password change/logout/refresh/health until the doctor
+   replaces it on first login. There is still no email reset.
 4. Check for an existing login/CRM before inserting:
 
 ```sql
@@ -60,8 +60,8 @@ filled-in copy of this SQL. Replace placeholders interactively and keep
 BEGIN;
 
 WITH new_user AS (
-  INSERT INTO users (email, senha_hash, papel, ativo)
-  VALUES (lower(:doctor_email), :bcrypt_hash, 'MEDICO', TRUE)
+  INSERT INTO users (email, senha_hash, papel, ativo, must_change_password)
+  VALUES (lower(:doctor_email), :bcrypt_hash, 'MEDICO', TRUE, TRUE)
   RETURNING id
 )
 INSERT INTO doctors (user_id, nome, crm, crm_uf)
@@ -81,7 +81,7 @@ and timestamp in the operational log — never the password or hash.
 1. Query the account and slot usage:
 
 ```sql
-SELECT d.id AS doctor_id, u.email, u.papel, u.ativo,
+SELECT d.id AS doctor_id, u.email, u.papel, u.ativo, u.must_change_password,
        (SELECT count(*) FROM patients p
          WHERE p.doctor_id = d.id AND p.discharged_at IS NULL)
          AS linked_patients,
@@ -95,6 +95,7 @@ WHERE lower(u.email) = lower(:doctor_email);
 ```
 
 Expected for a new doctor: `papel = MEDICO`, `ativo = true`,
+`must_change_password = true`,
 `linked_patients = 0`, `pending_invites = 0`. Occupied slots are linked
 patients plus unexpired pending invites; the pilot limit is 5. Discharged
 (archived) patients free their slot immediately and can only be relinked by
@@ -102,8 +103,12 @@ the same doctor when a slot is free and consent is active. Revoked or
 deletion-requested patients who were not discharged first keep occupying a
 slot until account purge, and discharge is refused for them.
 
-2. Log in to the doctor web app for that environment and confirm the
-   dashboard shows the correct doctor, zero patients, and 0/5 slots.
+2. Do **not** log in as the doctor with the initial password to verify:
+   that password is operator-known until the doctor replaces it. Verify
+   by SQL above and `/api/health` only. The doctor's first login must
+   land on the forced password-change card; clinical endpoints return
+   `403 password_change_required` until the change succeeds, which
+   clears the flag and revokes other refresh sessions.
 3. Confirm the same credentials are rejected by the patient app. Do not
    create a test patient to verify this.
 4. Log out. Confirm `/api/health` is still `{"status":"ok"}`.
@@ -120,14 +125,16 @@ link for a replacement patient. Re-check slot usage after creation
 
 ## Password rotation / reset limitations
 
-Authenticated password change exists (doctor dashboard / patient privacy);
-there is still no forgot-password e-mail flow or forced change on first
-login, so the doctor must replace the operator-generated password on first
-login and assisted reset remains an operator procedure:
+Authenticated password change exists (doctor dashboard / patient privacy)
+and forced change is enforced server-side for seeded accounts
+(`users.must_change_password`, V16). There is still no forgot-password
+e-mail flow, so assisted reset remains an operator procedure:
 - For a suspected compromise, disable the account first
   (`users.ativo = FALSE`) and revoke refresh tokens for that user, then
-  generate a new hash with the tool above and update `users.senha_hash`
-  in a transaction before re-enabling. Already-issued access tokens can
+  generate a new hash with the tool above and, in one transaction,
+  update `users.senha_hash`, set `must_change_password = TRUE`, and only
+  then re-enable. The replacement is again operator-known until the
+  doctor changes it. Already-issued access tokens can
   remain valid for up to their short lifetime unless the user stays
   disabled; the API checks active status on authenticated requests.
 - Never email a reset link or password from an unmonitored mailbox, and

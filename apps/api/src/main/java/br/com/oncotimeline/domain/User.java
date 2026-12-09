@@ -46,6 +46,11 @@ public class User {
   @Column(name = "ativo", nullable = false)
   private boolean ativo = true;
 
+  // Operator-seeded accounts (doctor onboarding / assisted reset) start
+  // true: the API allows only password change/logout until replaced.
+  @Column(name = "must_change_password", nullable = false)
+  private boolean mustChangePassword = false;
+
   @CreationTimestamp
   @Column(name = "criado_em", nullable = false, updatable = false)
   private Instant criadoEm;

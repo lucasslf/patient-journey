@@ -88,7 +88,21 @@
     "valor": "Valor",
     "valorTexto": "Valor em texto",
     "voltarBiblioteca": "Voltar para a biblioteca",
-    "envioExpirado": "O prazo deste envio expirou e o arquivo não foi concluído. Envie o arquivo novamente para criar um novo documento."
+    "envioExpirado": "O prazo deste envio expirou e o arquivo não foi concluído. Envie o arquivo novamente para criar um novo documento.",
+    "adicionarCampoObjetivo": "Adicionar campo objetivo",
+    "adicionarResultado": "Adicionar resultado laboratorial",
+    "metadadosSalvos": "Título, categoria e data salvos. Isso ainda não confirma os dados lidos.",
+    "originalTitulo": "Documento original",
+    "originalDescricao": "Confira os dados abaixo ao lado do original. Corrija só o que estiver diferente.",
+    "renovarPreview": "Renovar pré-visualização",
+    "previewIndisponivel": "Pré-visualização indisponível ou link expirado. Baixe o original ou renove a pré-visualização.",
+    "desfazerRemocao": "Desfazer remoção",
+    "removido": "Item removido da conferência. Nada foi salvo ainda.",
+    "processandoErro": "Não conseguimos atualizar agora. Tentaremos de novo automaticamente por alguns minutos.",
+    "processandoParado": "A leitura está demorando mais que o esperado e a atualização automática parou. Você pode verificar de novo; enviar não avisa seu médico na hora.",
+    "verificarNovamente": "Verificar novamente",
+    "referenciaOpcional": "Referência (opcional — só corrija se estiver diferente)",
+    "resumoConferencia": "{campos} campo(s) objetivo(s) e {resultados} resultado(s). Você não precisa preencher tudo: confira e corrija só diferenças."
   },
   "documentoNovo": {
     "arquivo": "Arquivo do exame",
@@ -137,7 +151,12 @@
     "registrosLinhaDoTempo": "Registros na linha do tempo",
     "verJornada": "Ver jornada",
     "verPrivacidade": "Privacidade e meus dados",
-    "vinculoEncerrado": "O vínculo com seu médico foi encerrado. Sua conta e seus registros continuam disponíveis para você."
+    "vinculoEncerrado": "O vínculo com seu médico foi encerrado. Sua conta e seus registros continuam disponíveis para você, mas seu médico não vê novos documentos enviados.",
+    "adicionarDocumentoSemMedico": "Adicionar documento (seu médico não verá)",
+    "consentimentoRevogado": "Seu consentimento está revogado: novos envios e novas leituras automáticas estão bloqueados e seu médico não tem acesso clínico. Reative em Privacidade para voltar a enviar.",
+    "reativarConsentimento": "Revisar consentimento",
+    "comFalha": "Não lidos / com falha",
+    "pendentes": "Envios pendentes ou expirados"
   },
   "jornada": {
     "descricao": "Sua jornada em fases: investigação, diagnóstico, estadiamento, tratamento e seguimento.",

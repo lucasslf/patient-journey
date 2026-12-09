@@ -3,7 +3,7 @@
 > **Rascunho operacional pendente de revisão jurídica.** Este documento não
 > substitui orientação de advogado/encarregado. Prazos e deveres abaixo vêm
 > do plano técnico do projeto e precisam ser confirmados antes do piloto.
-> Não inventar contatos: preencher os placeholders somente com canais reais.
+> Não inventar contatos: itens marcados **OWNER DECISION REQUIRED** são bloqueadores pré-piloto até o dono fornecer canais reais.
 
 ## Escopo e fronteiras
 
@@ -18,15 +18,15 @@
   envolvendo extração, registrar horário, documento/ID interno, região/perfil
   e resposta do provedor, sem copiar conteúdo clínico para o registro.
 
-## Papéis e escalação (preencher antes do piloto)
+## Papéis e escalação — OWNER DECISION REQUIRED antes do piloto
 
 | Papel | Responsável | Canal |
 |---|---|---|
-| Coordenação do incidente | `[PREENCHER]` | `[PREENCHER]` |
-| Responsável técnico/AWS | `[PREENCHER]` | `[PREENCHER]` |
-| Encarregado/canal de privacidade | `[PREENCHER — domínio e caixa ainda não escolhidos]` | `[PREENCHER]` |
-| Assessoria jurídica | `[PREENCHER]` | `[PREENCHER]` |
-| Médicos parceiros | `[PREENCHER]` | `[PREENCHER]` |
+| Coordenação do incidente | **OWNER DECISION REQUIRED** — nomear pessoa | **OWNER DECISION REQUIRED** — canal monitorado |
+| Responsável técnico/AWS | **OWNER DECISION REQUIRED** — nomear pessoa | **OWNER DECISION REQUIRED** — canal monitorado |
+| Encarregado/canal de privacidade | **OWNER DECISION REQUIRED** — domínio/caixa ainda não escolhidos | **OWNER DECISION REQUIRED** — não publicar e-mail fictício |
+| Assessoria jurídica | **OWNER DECISION REQUIRED** — nomear escritório/pessoa | **OWNER DECISION REQUIRED** — canal |
+| Médicos parceiros | Dr. Emilia Carol e Dra. Lais (parceiras do projeto) | **OWNER DECISION REQUIRED** — canal acordado, sem PHI |
 
 Bloqueador pré-piloto: domínio real, canal de privacidade publicado e
 `PRIVACY_CONTACT_EMAIL` configurado. Não publicar e-mail fictício.
@@ -152,3 +152,112 @@ assumir carga real; não reduzir memória sem teste de startup.
   `docs/decisions.md` quando a lição mudar o desenho.
 - Revisar consentimento, canal de privacidade, contratos AWS/Bedrock e
   transferência internacional se o incidente tocar extração.
+
+## Identificadores e comandos de triagem (somente leitura)
+
+Substitua `ENV` por `staging` ou `production` somente após confirmar o
+ambiente em voz alta. Região de dados: `sa-east-1`. Nunca cole saída com
+PHI, token ou segredo em issue/chat.
+
+| Recurso | Identificador |
+|---|---|
+| ECS cluster / serviços | `oncotimeline-ENV` / `oncotimeline-ENV-api`, `oncotimeline-ENV-web-doctor` |
+| Logs ECS | `/ecs/oncotimeline-ENV-api`, `/ecs/oncotimeline-ENV-web-doctor` |
+| RDS | `oncotimeline-ENV-db` |
+| Segredos | `oncotimeline-ENV-rds-master`, `oncotimeline-ENV-jwt-secret` |
+| Fila / DLQ | `oncotimeline-ENV-extraction`, `oncotimeline-ENV-extraction-dlq` |
+| Worker | `oncotimeline-ENV-extraction-worker` |
+| Alarmes | `oncotimeline-ENV-{api-cpu-alto,api-memoria-alta,web-cpu-alto,web-memoria-alta,rds-espaco-livre-baixo,alb-5xx,worker-erros,extracao-dlq,custo-mensal}` |
+| State/lock | bucket `oncotimeline-terraform-state`, tabela `oncotimeline-terraform-lock`, chave `ENV/terraform.tfstate` |
+
+```bash
+ENV=staging
+aws ecs describe-services --region sa-east-1 --cluster "oncotimeline-$ENV" \
+  --services "oncotimeline-$ENV-api" "oncotimeline-$ENV-web-doctor" \
+  --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,taskDefinition:taskDefinition}'
+aws logs tail "/ecs/oncotimeline-$ENV-api" --region sa-east-1 --since 30m
+aws rds describe-db-instances --region sa-east-1 \
+  --db-instance-identifier "oncotimeline-$ENV-db" \
+  --query 'DBInstances[].{status:DBInstanceStatus,multiAz:MultiAZ,backupRetention:BackupRetentionPeriod,latestRestorable:LatestRestorableTime}'
+aws sqs get-queue-attributes --region sa-east-1 \
+  --queue-url "$(aws sqs get-queue-url --region sa-east-1 --queue-name "oncotimeline-$ENV-extraction" --query QueueUrl --output text)" \
+  --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible
+aws sqs get-queue-attributes --region sa-east-1 \
+  --queue-url "$(aws sqs get-queue-url --region sa-east-1 --queue-name "oncotimeline-$ENV-extraction-dlq" --query QueueUrl --output text)" \
+  --attribute-names ApproximateNumberOfMessages
+aws lambda get-function --region sa-east-1 \
+  --function-name "oncotimeline-$ENV-extraction-worker" \
+  --query 'Configuration.{state:State,lastUpdateStatus:LastUpdateStatus,timeout:Timeout,memory:MemorySize}'
+curl -fsS https://d1r4unb7nk1677.cloudfront.net/api/health # staging only
+```
+
+## Playbooks
+
+### Extração parada / documento preso
+
+1. Confirmar health, ECS, fila visível/invisível, DLQ e erros da Lambda
+   com os comandos acima. Não baixar o documento para diagnosticar.
+2. No banco, contar por status/idade sem conteúdo clínico:
+   `SELECT status, count(*), min(updated_at) FROM documents GROUP BY status;`
+   (ajustar nome da coluna ao schema vigente se divergir; não selecionar
+   `objective_data`, nomes ou resultados).
+3. O reaper reenfileira `processing` obsoleto e `queued` antigo respeitando
+   consentimento e teto de tentativas. Se não avançar, verificar mapping
+   SQS→Lambda e permissões Bedrock/S3/DB nos logs por `document_id` interno.
+4. Não reenfileirar manualmente documento revogado, excluído ou arquivado
+   sem checar consentimento/vínculo. Não apagar mensagem da DLQ como
+   “limpeza”: preservar metadados e registrar IDs.
+
+### DLQ crescendo
+
+1. Pausar consumo se houver risco de processar documento revogado ou de
+   custo descontrolado: desabilitar o event source mapping da Lambda
+   (registrar UUID antes) ou reduzir concorrência reservada a zero, com
+   decisão registrada. Não purgar a DLQ.
+2. Agrupar erros por código/classe nos logs da Lambda; separar permanente
+   (arquivo inválido/consentimento) de transitório (Bedrock/rede/DB).
+3. Corrigir causa, reativar mapping e redrive controlado de poucas
+   mensagens, observando fila, DLQ, status e alertas. Redrive em massa só
+   com coordenação e checagem de consentimento.
+
+### Alerta crítico ausente ou incorreto
+
+1. Tratar como SEV-2 (SEV-1 se houver risco clínico/exposição). Não pedir
+   ao paciente que confirme valor por canal comum.
+2. Verificar, por IDs internos: status do documento, legibilidade,
+   código normalizado, unidade original, regra e estado do alerta.
+   Não copiar valor clínico para o registro amplo.
+3. Se a extração estiver errada, médico corrige/valida no painel; a
+   reconciliação deve atualizar/reabrir conforme M5/M6. Se o alerta sumiu
+   após correção do paciente sem ciência do médico, escalar como bug.
+4. Registrar janela e documentos afetados; comunicar médicos parceiros
+   pelo canal acordado (**OWNER DECISION REQUIRED** até existir).
+
+### Purga LGPD falhando
+
+1. Contar pendências sem identificar titulares no registro amplo:
+   pacientes com `purge_after <= now()` e última execução/erro do job nos
+   logs da API. Não listar e-mails/nomes.
+2. Verificar S3 (todas as versões/delete markers), banco e auditoria
+   anonimizada. Purga é irreversível: não “restaurar” dado purgado de
+   snapshot para investigar sem decisão jurídica registrada.
+3. Se falhar por permissão/objeto, corrigir por PR/deploy; repetir é
+   idempotente. Escalar se passar do prazo prometido ao titular.
+
+### Segredo comprometido / rotação
+
+Ver `docs/backup-restore.md` § Rotação de segredos. Resumo: JWT novo
+invalida access tokens (refresh continua até revogação explícita);
+senha do RDS exige coordenar Terraform/Secrets Manager/ECS/worker e
+janela de indisponibilidade. Nunca imprimir segredo em terminal
+compartilhado, issue ou chat.
+
+### Deploy quebrou staging
+
+1. `gh run list --branch main --limit 5` e `gh run view <id> --json jobs`
+   no repo; confirmar qual job falhou e se ECS ainda existe.
+2. Health 503 + serviços ausentes = apply destruiu ECS e job seguinte foi
+   pulado/falhou. Corrigir causa por PR; não aprovar production.
+3. Lock de state preso: confirmar que nenhum apply roda, registrar lock ID
+   e só então remover o item de lock (nunca o item `-md5`) conforme
+   `docs/deploy.md`.

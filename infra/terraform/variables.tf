@@ -45,9 +45,20 @@ variable "db_username" {
 }
 
 variable "db_backup_retention_days" {
-  description = "Retenção de snapshots automáticos do RDS, em dias."
+  description = "Retenção de snapshots automáticos do RDS, em dias (M20: 14 no piloto)."
   type        = number
-  default     = 7
+  default     = 14
+
+  validation {
+    condition     = var.db_backup_retention_days >= 7 && var.db_backup_retention_days <= 35
+    error_message = "db_backup_retention_days deve ficar entre 7 e 35."
+  }
+}
+
+variable "db_multi_az" {
+  description = "RDS Multi-AZ. Default false por custo no piloto; ligar em production é decisão explícita do dono (ver docs/backup-restore.md)."
+  type        = bool
+  default     = false
 }
 
 variable "db_deletion_protection" {

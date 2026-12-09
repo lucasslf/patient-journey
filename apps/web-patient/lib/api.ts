@@ -53,6 +53,7 @@ export interface SessionUser {
   papel: UserRole;
   nome: string;
   patientId?: string | null;
+  mustChangePassword?: boolean;
 }
 
 export interface TokenResponse {
