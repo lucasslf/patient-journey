@@ -97,6 +97,33 @@ export function formatBrazilianNumber(value: number | null): string {
   return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 10 }).format(value);
 }
 
+
+// Mirror of document-core ObjectiveFieldPolicy: synonym labels such as
+// "Impressão diagnóstica" are doctor-only and must never render patient-side.
+const DOCTOR_ONLY_TOKENS = new Set([
+  "conclusion", "conclusao", "conclusoes", "interpretation", "interpretacao",
+  "interpretacoes", "impressao", "impressoes", "diagnostico", "diagnostica",
+  "diagnosticos", "diagnosticas", "conduta", "condutas", "parecer",
+  "pareceres", "recomendacao", "recomendacoes", "recommendation",
+  "recommendations", "insight", "insights", "alert", "alerts", "alerta",
+  "alertas", "report", "relatorio", "relatorios", "hipotese", "hipoteses",
+]);
+const DOCTOR_ONLY_SQUASHED = new Set([
+  "doctorcomment", "comentariomedico", "comentariosmedicos", "doctoronly",
+  "doctoronlydata", "relevant", "doctorrelevant", "includeinreport",
+  "avaliacaomedica", "observacaomedica", "observacoesmedicas",
+  "juizoclinico", "analiseclinica", "orientacaomedica", "orientacoesmedicas",
+]);
+
+export function isDoctorOnlyObjectiveName(name: string): boolean {
+  const normalized = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (DOCTOR_ONLY_SQUASHED.has(normalized.replace(/[^a-z]/g, ""))) return true;
+  return normalized.split(/[^a-z]+/).some((token) => DOCTOR_ONLY_TOKENS.has(token));
+}
+
 export interface ObjectiveFieldDraft {
   name: string;
   value: string;
@@ -124,12 +151,16 @@ export function objectiveDraftFromData(
         if (typeof field !== "object" || field === null || Array.isArray(field)) return [];
         const record = field as Record<string, unknown>;
         const { name, value, ...preserved } = record;
+        if (isDoctorOnlyObjectiveName(textValue(name))) return [];
         return [{ name: textValue(name), value: textValue(value), preserved }];
       })
     : [];
   // If fields had an unexpected shape, preserve it rather than dropping data.
   if (fields !== undefined && !Array.isArray(fields)) {
     preserved.fields = fields;
+  }
+  for (const key of Object.keys(preserved)) {
+    if (key !== "fields" && isDoctorOnlyObjectiveName(key)) delete preserved[key];
   }
   return {
     examName: textValue(examName),
@@ -158,7 +189,7 @@ export function objectiveDataFromDraft(
       name: field.name.trim(),
       value: field.value.trim(),
     }))
-    .filter((field) => field.name || field.value);
+    .filter((field) => (field.name || field.value) && !isDoctorOnlyObjectiveName(field.name));
   if (fields.length > 0) data.fields = fields;
   else if (Array.isArray(draft.preserved.fields)) data.fields = draft.preserved.fields;
   else delete data.fields;

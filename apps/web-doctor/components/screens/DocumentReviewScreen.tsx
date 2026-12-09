@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   doctorApi,
@@ -47,18 +47,57 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
   const [saving, setSaving] = useState(false);
   const [savingFlags, setSavingFlags] = useState(false);
   const [savingAlertId, setSavingAlertId] = useState<string | null>(null);
+  const [preservedEdits, setPreservedEdits] = useState(false);
+  const baselineRef = useRef<string | null>(null);
+  const draftRef = useRef<string | null>(null);
 
-  const applyDocument = useCallback((loaded: DoctorDocument) => {
-    setDocument(loaded);
-    setTitle(loaded.title);
-    setCategory(loaded.category ?? "");
-    setDocumentDate(loaded.documentDate ?? "");
-    setObjective(objectiveDraftFromData(loaded.objectiveData));
-    setDoctorOnly(doctorOnlyDraftFromData(loaded.doctorOnlyData));
-    setLabs(loaded.labResults.map(labDraftFromResult));
-    setRelevant(loaded.relevant);
-    setIncludeInReport(loaded.includeInReport);
-  }, []);
+  useEffect(() => {
+    draftRef.current = JSON.stringify({
+      title, category, documentDate, objective, doctorOnly, labs,
+      relevant, includeInReport,
+    });
+  }, [title, category, documentDate, objective, doctorOnly, labs, relevant, includeInReport]);
+
+  const applyDocument = useCallback(
+    (loaded: DoctorDocument, preserveDirtyEdits = false) => {
+      const nextObjective = objectiveDraftFromData(loaded.objectiveData);
+      const nextDoctorOnly = doctorOnlyDraftFromData(loaded.doctorOnlyData);
+      const nextLabs = loaded.labResults.map(labDraftFromResult);
+      const dirty =
+        baselineRef.current !== null &&
+        draftRef.current !== null &&
+        draftRef.current !== baselineRef.current;
+      setDocument(loaded);
+      if (preserveDirtyEdits && dirty) {
+        // Save-flags / alert ack / polling must not silently wipe unsaved
+        // edits; only the review flags reflect the server response.
+        setRelevant(loaded.relevant);
+        setIncludeInReport(loaded.includeInReport);
+        setPreservedEdits(true);
+        return;
+      }
+      setPreservedEdits(false);
+      setTitle(loaded.title);
+      setCategory(loaded.category ?? "");
+      setDocumentDate(loaded.documentDate ?? "");
+      setObjective(nextObjective);
+      setDoctorOnly(nextDoctorOnly);
+      setLabs(nextLabs);
+      setRelevant(loaded.relevant);
+      setIncludeInReport(loaded.includeInReport);
+      baselineRef.current = JSON.stringify({
+        title: loaded.title,
+        category: loaded.category ?? "",
+        documentDate: loaded.documentDate ?? "",
+        objective: nextObjective,
+        doctorOnly: nextDoctorOnly,
+        labs: nextLabs,
+        relevant: loaded.relevant,
+        includeInReport: loaded.includeInReport,
+      });
+    },
+    [],
+  );
 
   const loadDownload = useCallback(async (loaded: DoctorDocument) => {
     if (!loaded.uploadedAt || loaded.status === "pending_upload" || loaded.status === "upload_expired") {
@@ -71,9 +110,9 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
     setDownloadExpiresAt(download.expiresAt);
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveDirtyEdits = false) => {
     const loaded = await doctorApi().getDocument(documentId);
-    applyDocument(loaded);
+    applyDocument(loaded, preserveDirtyEdits);
     await loadDownload(loaded).catch(() => {
       setDownloadUrl(null);
       setDownloadExpiresAt(null);
@@ -108,7 +147,7 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
       try {
         const loaded = await doctorApi().getDocument(documentId);
         if (cancelled) return;
-        applyDocument(loaded);
+        applyDocument(loaded, true);
         if (isProcessingStatus(loaded.status)) {
           attempt += 1;
           timer = setTimeout(poll, pollingDelayMs(attempt));
@@ -165,7 +204,7 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
         relevant,
         includeInReport,
       });
-      applyDocument(updated);
+      applyDocument(updated, true);
       setNotice("Marcas do documento atualizadas.");
     } catch (caught) {
       setError(caught);
@@ -186,7 +225,7 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
         await doctorApi().resolveAlert(alert.id);
         setNotice("Alerta resolvido.");
       }
-      await load();
+      await load(true);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -226,6 +265,12 @@ export function DocumentReviewScreen({ documentId }: { documentId: string }) {
       {notice ? (
         <p className="notice notice-success" role="status">
           {notice}
+        </p>
+      ) : null}
+      {preservedEdits ? (
+        <p className="notice" role="status">
+          Suas edições não salvas foram preservadas; salve a validação para
+          aplicá-las.
         </p>
       ) : null}
       {loading && !document ? <LoadingNotice label="Carregando documento…" /> : null}

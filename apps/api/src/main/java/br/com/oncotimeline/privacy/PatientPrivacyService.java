@@ -10,6 +10,7 @@ import br.com.oncotimeline.documents.DocumentStorage;
 import br.com.oncotimeline.documents.ExtractionQueue;
 import br.com.oncotimeline.documents.LabResult;
 import br.com.oncotimeline.documents.LabResultRepository;
+import br.com.oncotimeline.documents.ObjectiveFieldPolicy;
 import br.com.oncotimeline.domain.AtorTipo;
 import br.com.oncotimeline.domain.AuditResultado;
 import br.com.oncotimeline.domain.ConsentRecord;
@@ -25,16 +26,13 @@ import br.com.oncotimeline.timeline.ManualEventRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,10 +63,6 @@ public class PatientPrivacyService {
   static final int MAX_EXPORT_EVENTS = 1000;
   static final long MAX_EXPORT_LAB_RESULTS = 10_000;
   static final String DELETE_CONFIRMATION = "EXCLUIR MINHA CONTA";
-  private static final Set<String> DOCTOR_ONLY_KEYS = Set.of(
-      "conclusion", "conclusao", "interpretation", "interpretacao", "insight",
-      "doctorcomment", "comentariomedico", "alert", "alerta", "report", "relatorio",
-      "doctoronlydata", "relevant", "includeinreport", "doctorrelevant");
 
   private final PatientRepository patientRepository;
   private final UserRepository userRepository;
@@ -383,7 +377,7 @@ public class PatientPrivacyService {
   private Map<String, Object> sanitizeMap(Map<String, Object> input) {
     Map<String, Object> output = new LinkedHashMap<>();
     input.forEach((key, value) -> {
-      if (!DOCTOR_ONLY_KEYS.contains(normalizedKey(key))) {
+      if (!ObjectiveFieldPolicy.isDoctorOnlyName(key)) {
         output.put(key, sanitizeValue(value));
       }
     });
@@ -395,24 +389,23 @@ public class PatientPrivacyService {
       Map<String, Object> nested = new LinkedHashMap<>();
       map.forEach((key, nestedValue) -> {
         String stringKey = String.valueOf(key);
-        if (!DOCTOR_ONLY_KEYS.contains(normalizedKey(stringKey))) {
+        if (!ObjectiveFieldPolicy.isDoctorOnlyName(stringKey)) {
           nested.put(stringKey, sanitizeValue(nestedValue));
         }
       });
       return nested;
     }
     if (value instanceof List<?> list) {
-      return list.stream().map(this::sanitizeValue).toList();
+      return list.stream()
+          .filter(item -> !(item instanceof Map<?, ?> map
+              && map.get("name") instanceof String label
+              && ObjectiveFieldPolicy.isDoctorOnlyName(label)))
+          .map(this::sanitizeValue)
+          .toList();
     }
     return value;
   }
 
-  private String normalizedKey(String key) {
-    return Normalizer.normalize(key, Normalizer.Form.NFD)
-        .replaceAll("\\p{M}", "")
-        .toLowerCase(Locale.ROOT)
-        .replaceAll("[^a-z]", "");
-  }
 
   private void requireNoDeletion(Patient patient) {
     if (patient.getDeletionRequestedAt() != null) {

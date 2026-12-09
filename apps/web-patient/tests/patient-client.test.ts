@@ -11,6 +11,8 @@ import {
 import {
   buildConfirmRequest,
   labDraftFromResult,
+  isDoctorOnlyObjectiveName,
+  objectiveDisplayEntries,
   objectiveDraftFromData,
   pollingDelayMs,
   validateUploadFile,
@@ -498,4 +500,19 @@ test("privacy client exports blob, revokes, reconsents, and clears session on de
     calls.at(-3)?.body,
     JSON.stringify({ versaoTermo: "2026-12-08-v2", textoHash: "hash-v2", aceito: true }),
   );
+});
+
+test("doctor-only synonym objective fields never render patient-side", () => {
+  assert.equal(isDoctorOnlyObjectiveName("Impressão diagnóstica"), true);
+  assert.equal(isDoctorOnlyObjectiveName("Material"), false);
+  const entries = objectiveDisplayEntries({
+    examName: "Hemograma",
+    fields: [
+      { name: "Material", value: "Sangue" },
+      { name: "Impressão diagnóstica", value: "nao pode vazar" },
+      { name: "Conduta sugerida", value: "nao pode vazar" },
+    ],
+    conclusao: "nao pode vazar",
+  });
+  assert.deepEqual(entries.map((entry) => entry.label), ["Exame", "Material"]);
 });

@@ -17,6 +17,7 @@ interface Counts {
 
 export function HomeScreen() {
   const t = useTranslations("inicio");
+  const tCommon = useTranslations("comum");
   const { user } = useAuth();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [discharged, setDischarged] = useState(false);
@@ -60,6 +61,9 @@ export function HomeScreen() {
       <section className="hero card">
         <h1>{t("ola", { nome: user?.nome ?? "" })}</h1>
         <p>{t("descricao")}</p>
+        <p className="notice" role="note">
+          {tCommon("avisoNaoMonitorado")}
+        </p>
         {discharged ? (
           <p className="notice" role="status">
             {t("vinculoEncerrado")}
