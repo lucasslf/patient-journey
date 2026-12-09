@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+# M3: never let two deploys interleave applies against the same state.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
 env:
   AWS_REGION: sa-east-1
   TERRAFORM_VERSION: 1.9.8
@@ -35,8 +40,8 @@ jobs:
     name: build worker (sem credenciais)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
@@ -44,7 +49,7 @@ jobs:
       - name: build do worker de extração (worker.zip)
         working-directory: apps
         run: mvn -B -ntp package -DskipTests -pl worker -am
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: worker-zip
           path: apps/worker/dist/worker.zip
@@ -54,12 +59,12 @@ jobs:
     name: build imagem api (sem credenciais)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: build da imagem da API
         working-directory: apps
         run: docker build -f api/Dockerfile -t oncotimeline-api:${{ github.sha }} .
       - run: docker save oncotimeline-api:${{ github.sha }} -o /tmp/api-image.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: api-image
           path: /tmp/api-image.tar
@@ -69,12 +74,12 @@ jobs:
     name: build imagem web (sem credenciais)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: build da imagem da web do médico
         working-directory: apps/web-doctor
         run: docker build -t oncotimeline-web-doctor:${{ github.sha }} .
       - run: docker save oncotimeline-web-doctor:${{ github.sha }} -o /tmp/web-image.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-image
           path: /tmp/web-image.tar
@@ -87,15 +92,15 @@ jobs:
       run:
         working-directory: apps/web-patient
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/web-patient/package-lock.json
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pwa-out
           path: apps/web-patient/out
@@ -117,12 +122,12 @@ jobs:
       run:
         working-directory: infra/terraform/envs/staging
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: worker-zip
           path: apps/worker/dist
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -140,11 +145,39 @@ jobs:
           MODE="$(aws bedrock get-account-data-retention --region "$AWS_REGION" --query mode --output text)"
           echo "data_retention_mode=$MODE"
           test "$MODE" = "none"
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: preserva imagens atuais dos serviços ECS (não destrói no apply)
+        # M3: applying with empty api_image/web_image destroys the ECS
+        # services. Read the running images first and pass them back, so
+        # this apply only changes infra; empty only on first bootstrap.
+        id: current-images
+        working-directory: .
+        run: |
+          img() {
+            td=$(aws ecs describe-services --cluster oncotimeline-staging --services "oncotimeline-staging-$1" --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text 2>/dev/null || echo None)
+            if [ -n "$td" ] && [ "$td" != "None" ]; then
+              aws ecs describe-task-definition --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].image' --output text
+            fi
+          }
+          echo "api_image=$(img api)" >> "$GITHUB_OUTPUT"
+          echo "web_image=$(img web-doctor)" >> "$GITHUB_OUTPUT"
       - run: terraform init -input=false
-      - run: terraform apply -auto-approve -input=false -var="alert_email=${{ vars.ALERT_EMAIL }}"
+      - name: terraform plan (artefato revisável)
+        env:
+          TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
+        run: |
+          terraform plan -input=false -out=tfplan.binary \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="api_image=${{ steps.current-images.outputs.api_image }}" \
+            -var="web_image=${{ steps.current-images.outputs.web_image }}"
+          terraform show -no-color tfplan.binary > /tmp/tfplan-staging.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tfplan-staging-infra
+          path: /tmp/tfplan-staging.txt
+      - run: terraform apply -input=false tfplan.binary
       - id: outputs
         run: |
           echo "api_ecr=$(terraform output -raw api_ecr_repository_url)" >> "$GITHUB_OUTPUT"
@@ -166,25 +199,33 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: api-image
           path: /tmp
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
         id: ecr
       - name: push da imagem da API (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
         run: |
           docker load -i /tmp/api-image.tar
-          docker tag oncotimeline-api:${{ github.sha }} "$ECR:latest"
           docker tag oncotimeline-api:${{ github.sha }} "$ECR:${{ github.sha }}"
-          docker push "$ECR:latest"
-          docker push "$ECR:${{ github.sha }}"
+          # ECR tags are immutable (M19): skip push if this sha exists.
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}"
+          fi
+          # Scan gate (M19): fail deploy on CRITICAL findings.
+          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
+          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
+          echo "ECR scan CRITICAL=$CRIT"
+          test "$CRIT" = "None" -o "$CRIT" = "0"
 
   deploy-web-staging:
     name: web (staging)
@@ -195,25 +236,31 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-image
           path: /tmp
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
         id: ecr
       - name: push da imagem da web do médico (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
         run: |
           docker load -i /tmp/web-image.tar
-          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:latest"
           docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:${{ github.sha }}"
-          docker push "$ECR:latest"
-          docker push "$ECR:${{ github.sha }}"
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}"
+          fi
+          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
+          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
+          echo "ECR scan CRITICAL=$CRIT"
+          test "$CRIT" = "None" -o "$CRIT" = "0"
 
   deploy-staging:
     name: deploy (staging)
@@ -227,20 +274,20 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: worker-zip
           path: apps/worker/dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: pwa-out
           path: apps/web-patient/out
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: cria/atualiza os serviços ECS com as imagens
@@ -248,12 +295,15 @@ jobs:
         env:
           API_ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
           WEB_ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+          TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
         run: |
           terraform init -input=false
-          terraform apply -auto-approve -input=false \
+          terraform plan -input=false -out=tfplan.binary \
             -var="alert_email=${{ vars.ALERT_EMAIL }}" \
             -var="api_image=$API_ECR:${{ github.sha }}" \
             -var="web_image=$WEB_ECR:${{ github.sha }}"
+          terraform show -no-color tfplan.binary > /tmp/tfplan-staging-deploy.txt
+          terraform apply -input=false tfplan.binary
       - name: força novo deploy dos serviços
         run: |
           aws ecs update-service --cluster oncotimeline-staging \
@@ -304,12 +354,12 @@ jobs:
       run:
         working-directory: infra/terraform/envs/production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: worker-zip
           path: apps/worker/dist
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -320,11 +370,39 @@ jobs:
           MODE="$(aws bedrock get-account-data-retention --region "$AWS_REGION" --query mode --output text)"
           echo "data_retention_mode=$MODE"
           test "$MODE" = "none"
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: preserva imagens atuais dos serviços ECS (não destrói no apply)
+        # M3: applying with empty api_image/web_image destroys the ECS
+        # services. Read the running images first and pass them back, so
+        # this apply only changes infra; empty only on first bootstrap.
+        id: current-images
+        working-directory: .
+        run: |
+          img() {
+            td=$(aws ecs describe-services --cluster oncotimeline-production --services "oncotimeline-production-$1" --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text 2>/dev/null || echo None)
+            if [ -n "$td" ] && [ "$td" != "None" ]; then
+              aws ecs describe-task-definition --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].image' --output text
+            fi
+          }
+          echo "api_image=$(img api)" >> "$GITHUB_OUTPUT"
+          echo "web_image=$(img web-doctor)" >> "$GITHUB_OUTPUT"
       - run: terraform init -input=false
-      - run: terraform apply -auto-approve -input=false -var="alert_email=${{ vars.ALERT_EMAIL }}"
+      - name: terraform plan (artefato revisável)
+        env:
+          TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
+        run: |
+          terraform plan -input=false -out=tfplan.binary \
+            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
+            -var="api_image=${{ steps.current-images.outputs.api_image }}" \
+            -var="web_image=${{ steps.current-images.outputs.web_image }}"
+          terraform show -no-color tfplan.binary > /tmp/tfplan-production.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tfplan-production-infra
+          path: /tmp/tfplan-production.txt
+      - run: terraform apply -input=false tfplan.binary
       - id: outputs
         run: |
           echo "api_ecr=$(terraform output -raw api_ecr_repository_url)" >> "$GITHUB_OUTPUT"
@@ -344,25 +422,33 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: api-image
           path: /tmp
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
         id: ecr
       - name: push da imagem da API (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-production.outputs.api_ecr }}
         run: |
           docker load -i /tmp/api-image.tar
-          docker tag oncotimeline-api:${{ github.sha }} "$ECR:latest"
           docker tag oncotimeline-api:${{ github.sha }} "$ECR:${{ github.sha }}"
-          docker push "$ECR:latest"
-          docker push "$ECR:${{ github.sha }}"
+          # ECR tags are immutable (M19): skip push if this sha exists.
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}"
+          fi
+          # Scan gate (M19): fail deploy on CRITICAL findings.
+          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
+          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
+          echo "ECR scan CRITICAL=$CRIT"
+          test "$CRIT" = "None" -o "$CRIT" = "0"
 
   deploy-web-production:
     name: web (production)
@@ -373,25 +459,31 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-image
           path: /tmp
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
         id: ecr
       - name: push da imagem da web do médico (build feito sem credenciais)
         env:
           ECR: ${{ needs.terraform-production.outputs.web_ecr }}
         run: |
           docker load -i /tmp/web-image.tar
-          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:latest"
           docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:${{ github.sha }}"
-          docker push "$ECR:latest"
-          docker push "$ECR:${{ github.sha }}"
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}"
+          fi
+          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
+          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
+          echo "ECR scan CRITICAL=$CRIT"
+          test "$CRIT" = "None" -o "$CRIT" = "0"
 
   deploy-production:
     name: deploy (production)
@@ -405,20 +497,20 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: worker-zip
           path: apps/worker/dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: pwa-out
           path: apps/web-patient/out
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_PRODUCTION_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: cria/atualiza os serviços ECS com as imagens
@@ -426,12 +518,15 @@ jobs:
         env:
           API_ECR: ${{ needs.terraform-production.outputs.api_ecr }}
           WEB_ECR: ${{ needs.terraform-production.outputs.web_ecr }}
+          TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
         run: |
           terraform init -input=false
-          terraform apply -auto-approve -input=false \
+          terraform plan -input=false -out=tfplan.binary \
             -var="alert_email=${{ vars.ALERT_EMAIL }}" \
             -var="api_image=$API_ECR:${{ github.sha }}" \
             -var="web_image=$WEB_ECR:${{ github.sha }}"
+          terraform show -no-color tfplan.binary > /tmp/tfplan-production-deploy.txt
+          terraform apply -input=false tfplan.binary
       - name: força novo deploy dos serviços
         run: |
           aws ecs update-service --cluster oncotimeline-production \

@@ -34,13 +34,21 @@ variable "web_image" {
   default     = ""
 }
 
+variable "origin_verify_secret" {
+  description = "Shared secret CloudFront sends as X-Origin-Verify; ALB rejects requests without it. Empty disables (staging-safe until secret is set in the GitHub environment)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 module "patient_journey" {
   source = "../.."
 
-  environment = "staging"
-  alert_email = var.alert_email
-  api_image   = var.api_image
-  web_image   = var.web_image
+  environment          = "staging"
+  alert_email          = var.alert_email
+  api_image            = var.api_image
+  origin_verify_secret = var.origin_verify_secret
+  web_image            = var.web_image
 
   # Staging pode rodar com proteção de exclusão desligada.
   db_deletion_protection = false

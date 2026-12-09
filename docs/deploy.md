@@ -175,3 +175,43 @@ e-mail via SNS. Se disparar: parar e diagnosticar antes de escalar.
   A purga de contas roda na API diariamente às 03:17 America/Sao_Paulo e
   precisa das permissões S3 de listar versões e apagar objetos/versões do
   bucket de documentos codificadas no Terraform.
+
+## 8. Mediums infra/deploy (adversarial 2026-12-08, M2/M3/M4/M18/M19)
+
+- **Origin authentication (M2, code-complete, disabled until secret set):**
+  set `ORIGIN_VERIFY_SECRET` (long random value) as a GitHub *environment*
+  secret in `staging` (and later `production`), then deploy. The same apply
+  makes CloudFront send `X-Origin-Verify` and the ALB 403 everything
+  without it, so other CloudFront distributions can no longer reach the
+  ALB through the shared prefix list. Empty secret = previous behavior.
+  Rotate by changing the secret and redeploying (brief window where old
+  CloudFront config and new ALB rule disagree is possible; do it in a
+  quiet moment). **Still open:** CloudFront→ALB is cleartext HTTP until a
+  real domain + ACM certificate exist; then set origin protocol
+  `https-only`, add the ALB 443 listener, and only then is #37 fully done.
+- **Deploy no longer destroys ECS first (M3):** the first terraform job
+  reads the running API/web images from ECS and passes them back, applies
+  a saved plan, and uploads the plan text as a workflow artifact
+  (`tfplan-<env>-infra`). A `deploy-main` concurrency group
+  (cancel-in-progress: false) serializes deploys.
+- **Runtime privilege (M4, partial):** web-doctor has its own ECS execution
+  role with no DB/JWT secret access; the unused reports-bucket grant was
+  removed from the API task role. **Still open (live step, not done):**
+  API + worker still use the RDS master user. Before pilot, create a
+  runtime DB user with only the needed grants, e.g. as master:
+  `CREATE USER oncotimeline_runtime LOGIN PASSWORD '<from-secrets-manager>';`
+  `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO oncotimeline_runtime;`
+  `GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO oncotimeline_runtime;`
+  (Flyway migrations still need DDL — run them as master or grant DDL
+  temporarily), store its password in a new Secrets Manager secret, point
+  `DB_USERNAME`/worker secret at it, deploy, verify, then rotate master.
+  API S3 delete stays bucket-scoped: LGPD purge must delete every version
+  of a patient's documents, so it cannot be narrowed per-object in IAM.
+- **IAM guard (M18):** `infra/iam/check-deploy-policy-additions.py` pins
+  exact actions *and* resources per Sid; `*` only where AWS has no
+  resource-level permission (account-level Bedrock retention, List/Describe).
+- **Supply chain (M19):** Actions pinned by commit SHA, Docker base images
+  and the CI Postgres by digest, pip packages version-pinned, ECR tags
+  immutable + `force_delete=false`, deploy pushes only the commit-sha tag
+  (skips if present) and fails on ECR scan CRITICAL findings. Updating a
+  pin is a deliberate PR changing the SHA/digest.

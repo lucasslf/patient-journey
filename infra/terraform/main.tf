@@ -44,6 +44,7 @@ module "ecs" {
   api_security_group_id = module.vpc.api_security_group_id
   web_security_group_id = module.vpc.web_security_group_id
   api_image             = var.api_image
+  origin_verify_secret  = var.origin_verify_secret
   web_image             = var.web_image
   db_host               = module.rds.address
   db_name               = var.db_name
@@ -81,6 +82,7 @@ module "cloudfront" {
   project                = var.project
   environment            = var.environment
   alb_dns_name           = module.ecs.alb_dns_name
+  origin_verify_secret   = var.origin_verify_secret
   pwa_bucket_id          = module.s3.pwa_bucket_id
   pwa_bucket_arn         = module.s3.pwa_bucket_arn
   pwa_bucket_domain_name = module.s3.pwa_bucket_regional_domain_name
