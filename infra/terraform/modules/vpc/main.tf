@@ -108,7 +108,9 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
 
 resource "aws_security_group" "alb" {
   name        = "${var.project}-${var.environment}-alb"
-  description = "ALB atras do CloudFront (HTTP na origem; HTTPS quando o dominio + certificado ACM existirem)."
+  # Do not change this description: it is immutable, so editing it forces
+  # security-group replacement, which fails while attached to the ALB.
+  description = "ALB publico (HTTP; HTTPS quando o dominio + certificado ACM existirem)."
   vpc_id      = aws_vpc.main.id
 
   ingress {

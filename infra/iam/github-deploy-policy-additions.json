@@ -41,7 +41,10 @@
             "Sid": "CloudFrontListOriginRequestPolicies"
         },
         {
-            "Action": "ec2:DescribeManagedPrefixLists",
+            "Action": [
+                "ec2:DescribeManagedPrefixLists",
+                "ec2:GetManagedPrefixListEntries"
+            ],
             "Effect": "Allow",
             "Resource": "*",
             "Sid": "DescribeCloudFrontPrefixList"
