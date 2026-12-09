@@ -4,7 +4,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.time.LocalDate;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +56,10 @@ public class LabResultNormalizer {
       Map.entry("potassio", "potassium"),
       Map.entry("calcio", "calcium"),
       Map.entry("proteina c reativa", "c_reactive_protein"),
+      Map.entry("neutrofilos segmentados", "neutrophils"),
+      Map.entry("segmentados neutrofilos", "neutrophils"),
+      Map.entry("contagem de plaquetas", "platelets"),
+      Map.entry("hemoglobina hb", "hemoglobin"),
       Map.entry("pcr", "c_reactive_protein"));
 
   private static final Set<String> CELL_COUNT_PARAMETERS = Set.of(
@@ -69,14 +74,89 @@ public class LabResultNormalizer {
     List<NormalizedLabResult> normalized = inputs.stream()
         .map(input -> normalize(input, documentDate))
         .toList();
-    Set<String> seen = new HashSet<>();
+    return dedupe(normalized, false).results();
+  }
+
+  /**
+   * Extraction-mode normalization: one duplicate, synonym, or unparseable row
+   * must never discard the rest of the document (and its critical alerts).
+   * Bad rows are salvaged as text when possible or skipped, conflicting
+   * duplicates keep the first row, and {@code partial} flags that something
+   * was dropped so callers can surface a partial extraction.
+   */
+  public LenientResult normalizeAllLenient(
+      List<LabResultInput> inputs, LocalDate documentDate) {
+    if (inputs == null || inputs.isEmpty()) {
+      return new LenientResult(List.of(), 0, false);
+    }
+    List<NormalizedLabResult> normalized = new ArrayList<>();
+    int skipped = 0;
+    for (LabResultInput input : inputs) {
+      try {
+        normalized.add(normalize(input, documentDate));
+      } catch (InvalidLabResultException e) {
+        NormalizedLabResult salvaged = salvageAsText(input, documentDate);
+        if (salvaged != null) {
+          normalized.add(salvaged);
+        }
+        skipped++;
+      }
+    }
+    LenientResult deduped = dedupe(normalized, true);
+    return new LenientResult(
+        deduped.results(), skipped, skipped > 0 || deduped.partial());
+  }
+
+  private LenientResult dedupe(List<NormalizedLabResult> normalized, boolean lenient) {
+    Map<String, NormalizedLabResult> byKey = new LinkedHashMap<>();
+    boolean partial = false;
     for (NormalizedLabResult result : normalized) {
-      String key = result.parameterCode() + "|" + result.unit();
-      if (!seen.add(key)) {
+      String key = result.parameterCode() + "|" + result.unit() + "|" + result.resultDate();
+      NormalizedLabResult existing = byKey.get(key);
+      if (existing == null) {
+        byKey.put(key, result);
+      } else if (sameValue(existing, result)) {
+        // Synonym pair (Neutrófilos + Segmentados, Hemoglobina + Hb) or an
+        // exact repeat: one row is enough.
+        continue;
+      } else if (lenient) {
+        partial = true;
+      } else {
         throw invalid("Há resultados laboratoriais duplicados para o mesmo parâmetro.");
       }
     }
-    return normalized;
+    return new LenientResult(List.copyOf(byKey.values()), 0, partial);
+  }
+
+  private static boolean sameValue(NormalizedLabResult a, NormalizedLabResult b) {
+    boolean numericEqual = a.valueNumeric() == null
+        ? b.valueNumeric() == null
+        : b.valueNumeric() != null && a.valueNumeric().compareTo(b.valueNumeric()) == 0;
+    return numericEqual
+        && java.util.Objects.equals(a.comparator(), b.comparator())
+        && java.util.Objects.equals(a.valueText(), b.valueText());
+  }
+
+  private NormalizedLabResult salvageAsText(LabResultInput input, LocalDate documentDate) {
+    if (input == null || input.parameterName() == null || input.parameterName().isBlank()) {
+      return null;
+    }
+    String text = blankToNull(input.valueText()) != null
+        ? blankToNull(input.valueText()) : blankToNull(input.value());
+    if (text == null) {
+      return null;
+    }
+    String parameterName = input.parameterName().trim();
+    return new NormalizedLabResult(
+        parameterCode(parameterName), parameterName, null, text, "=",
+        blankToNull(input.unit()), blankToNull(input.value()),
+        blankToNull(input.unit()), null, null,
+        blankToNull(input.referenceText()),
+        input.resultDate() != null ? input.resultDate() : documentDate);
+  }
+
+  public record LenientResult(
+      List<NormalizedLabResult> results, int skippedRows, boolean partial) {
   }
 
   public NormalizedLabResult normalize(LabResultInput input, LocalDate documentDate) {
@@ -84,9 +164,11 @@ public class LabResultNormalizer {
       throw invalid("Informe o nome do parâmetro laboratorial.");
     }
     String parameterName = input.parameterName().trim();
-    String parameterCode = parameterCode(input.parameterCode(), parameterName);
+    // Supplied/model parameterCode is never trusted: derive from printed name.
+    String parameterCode = parameterCode(parameterName);
     String originalUnit = blankToNull(input.unit());
-    boolean percent = "%".equals(originalUnit) || parameterName.contains("%");
+    boolean percent = "%".equals(originalUnit) || parameterName.contains("%")
+        || stripAccents(parameterName).toLowerCase(Locale.ROOT).contains("percentual");
     if (percent && CELL_COUNT_PARAMETERS.contains(parameterCode)
         && !parameterCode.endsWith("_percent")) {
       parameterCode = parameterCode + "_percent";
@@ -111,7 +193,9 @@ public class LabResultNormalizer {
     BigDecimal referenceHigh = parseOptional(input.referenceHigh(), conversion);
     if (referenceLow != null && referenceHigh != null
         && referenceLow.compareTo(referenceHigh) > 0) {
-      throw invalid("O intervalo de referência informado é inválido.");
+      // A broken reference range must not discard the result itself.
+      referenceLow = null;
+      referenceHigh = null;
     }
 
     return new NormalizedLabResult(
@@ -131,6 +215,11 @@ public class LabResultNormalizer {
 
   static ParsedValue parseBrazilianNumber(String raw) {
     String text = raw == null ? "" : raw.trim().replace('\u00a0', ' ');
+    if (text.startsWith("≤")) {
+      text = "<=" + text.substring(1).trim();
+    } else if (text.startsWith("≥")) {
+      text = ">=" + text.substring(1).trim();
+    }
     String comparator = "=";
     for (String candidate : List.of("<=", ">=", "<", ">", "=")) {
       if (text.startsWith(candidate)) {
@@ -139,6 +228,8 @@ public class LabResultNormalizer {
         break;
       }
     }
+    // Footnote markers printed after the value (850 *, 850†, 850 (1)).
+    text = text.replaceAll("[*†‡#]+\\s*$", "").replaceAll("\\(\\d+\\)\\s*$", "").trim();
     String compact = text.replace(" ", "");
     try {
       String normalized;
@@ -159,7 +250,11 @@ public class LabResultNormalizer {
     if (raw == null || raw.isBlank()) {
       return null;
     }
-    return convert(parseBrazilianNumber(raw).value(), conversion);
+    try {
+      return convert(parseBrazilianNumber(raw).value(), conversion);
+    } catch (InvalidLabResultException e) {
+      return null;
+    }
   }
 
   private BigDecimal convert(BigDecimal value, UnitConversion conversion) {
@@ -170,17 +265,27 @@ public class LabResultNormalizer {
     return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
   }
 
-  private String parameterCode(String suppliedCode, String parameterName) {
-    if (suppliedCode != null && !suppliedCode.isBlank()) {
-      String code = slug(suppliedCode);
-      if (!code.matches("[a-z][a-z0-9_]*")) {
-        throw invalid("Código de parâmetro laboratorial inválido.");
-      }
-      return PARAMETER_ALIASES.getOrDefault(code.replace('_', ' '), code);
-    }
+  private String parameterCode(String parameterName) {
     String key = stripAccents(parameterName).toLowerCase(Locale.ROOT)
-        .replace("%", "").trim().replaceAll("\\s+", " ");
-    return PARAMETER_ALIASES.getOrDefault(key, slug(parameterName));
+        .replaceAll("\\([^)]*\\)", " ")
+        .replaceAll("[^a-z0-9]+", " ")
+        .trim().replaceAll("\\s+", " ");
+    String alias = PARAMETER_ALIASES.get(key);
+    if (alias != null) {
+      return alias;
+    }
+    // Token rules for printed variants the exact-alias table cannot enumerate.
+    if (!key.contains("glicada")
+        && (key.contains("hemoglobina") || List.of(key.split(" ")).contains("hb"))) {
+      return "hemoglobin";
+    }
+    if (key.contains("plaquetas")) {
+      return "platelets";
+    }
+    if (key.contains("segmentados") || key.contains("neutrofilos")) {
+      return "neutrophils";
+    }
+    return slug(parameterName);
   }
 
   private UnitConversion unitConversion(String parameterCode, String originalUnit) {
@@ -195,10 +300,12 @@ public class LabResultNormalizer {
       return UnitConversion.of("%", BigDecimal.ONE);
     }
     if (CELL_COUNT_PARAMETERS.contains(parameterCode)) {
-      if (Set.of("/ul", "/mm3", "cel/ul", "celulas/ul", "cells/ul").contains(key)) {
+      if (Set.of("/ul", "/mm3", "mm3", "cel/ul", "celulas/ul", "cells/ul",
+          "cel/mm3", "celulas/mm3", "cells/mm3").contains(key)) {
         return UnitConversion.of("/µL", BigDecimal.ONE);
       }
-      if (Set.of("x10^3/ul", "10^3/ul", "10^3/mm3", "mil/mm3", "x10^9/l", "10^9/l")
+      if (Set.of("x10^3/ul", "10^3/ul", "10^3/mm3", "mil/mm3", "x10^9/l", "10^9/l",
+          "x103/ul", "103/ul", "x103/mm3", "103/mm3", "k/ul", "mil/ul")
           .contains(key)) {
         return UnitConversion.of("/µL", new BigDecimal("1000"));
       }
@@ -208,7 +315,7 @@ public class LabResultNormalizer {
       return UnitConversion.of("10^6/µL", BigDecimal.ONE);
     }
     if ("hemoglobin".equals(parameterCode) || "albumin".equals(parameterCode)) {
-      if ("g/dl".equals(key)) {
+      if (Set.of("g/dl", "g%", "g/100ml").contains(key)) {
         return UnitConversion.of("g/dL", BigDecimal.ONE);
       }
       if ("g/l".equals(key)) {

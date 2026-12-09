@@ -1,7 +1,6 @@
 package br.com.oncotimeline.worker;
 
 import br.com.oncotimeline.documents.DocumentCategory;
-import br.com.oncotimeline.documents.InvalidLabResultException;
 import br.com.oncotimeline.documents.LabResultInput;
 import br.com.oncotimeline.documents.LabResultNormalizer;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -66,7 +65,8 @@ public class ExtractionOutputParser {
       throw invalidOutput();
     }
 
-    List<LabResultInput> labInputs = labInputs(root.get("labResults"));
+    LabInputs labInputsResult = labInputs(root.get("labResults"));
+    List<LabResultInput> labInputs = labInputsResult.inputs();
     ObjectNode objectiveData = objectiveData(objective);
     ObjectNode doctorOnlyData = doctorOnlyData(doctorOnly);
 
@@ -75,11 +75,19 @@ public class ExtractionOutputParser {
           "Não foi possível ler este documento. Envie uma foto ou PDF mais nítido.");
     }
 
-    List<LabResultNormalizer.NormalizedLabResult> labResults;
-    try {
-      labResults = normalizer.normalizeAll(labInputs, documentDate);
-    } catch (InvalidLabResultException e) {
-      throw new ExtractionFailure("invalid_lab_result", e.getMessage());
+    // One bad/duplicate row must not kill the extraction or its alerts.
+    var lenient = normalizer.normalizeAllLenient(labInputs, documentDate);
+    List<LabResultNormalizer.NormalizedLabResult> labResults = lenient.results();
+    boolean partial = lenient.partial() || labInputsResult.skippedRows() > 0;
+    if (partial && labResults.isEmpty() && objectiveData.isEmpty()) {
+      throw new ExtractionFailure("invalid_lab_result",
+          "Não foi possível ler os resultados laboratoriais deste documento.");
+    }
+    if (partial) {
+      if ("clear".equals(legibility)) {
+        legibility = "partial";
+      }
+      addPartialField(objectiveData);
     }
 
     return new ParsedExtraction(
@@ -96,27 +104,59 @@ public class ExtractionOutputParser {
     }
   }
 
-  private List<LabResultInput> labInputs(JsonNode node) {
+  private record LabInputs(List<LabResultInput> inputs, int skippedRows) {
+  }
+
+  private LabInputs labInputs(JsonNode node) {
     if (node == null || !node.isArray() || node.size() > MAX_LAB_RESULTS) {
       throw invalidOutput();
     }
     List<LabResultInput> inputs = new ArrayList<>();
+    int skipped = 0;
     for (JsonNode row : node) {
-      if (!row.isObject()) {
-        throw invalidOutput();
+      try {
+        if (!row.isObject()) {
+          throw invalidOutput();
+        }
+        String parameterName = textOrNull(row.get("parameterName"), 200);
+        if (parameterName == null) {
+          skipped++;
+          continue;
+        }
+        LocalDate resultDate;
+        try {
+          resultDate = date(row.get("resultDate"));
+        } catch (ExtractionFailure e) {
+          resultDate = null;
+        }
+        // parameterCode from the model is ignored by the normalizer, which
+        // derives the code deterministically from the printed name.
+        inputs.add(new LabResultInput(
+            null,
+            parameterName,
+            textOrNull(row.get("value"), 100),
+            textOrNull(row.get("valueText"), 200),
+            textOrNull(row.get("unit"), 50),
+            textOrNull(row.get("referenceLow"), 100),
+            textOrNull(row.get("referenceHigh"), 100),
+            textOrNull(row.get("referenceText"), 200),
+            resultDate));
+      } catch (ExtractionFailure e) {
+        skipped++;
       }
-      inputs.add(new LabResultInput(
-          textOrNull(row.get("parameterCode"), 100),
-          requiredText(row.get("parameterName"), 200),
-          textOrNull(row.get("value"), 100),
-          textOrNull(row.get("valueText"), 200),
-          textOrNull(row.get("unit"), 50),
-          textOrNull(row.get("referenceLow"), 100),
-          textOrNull(row.get("referenceHigh"), 100),
-          textOrNull(row.get("referenceText"), 200),
-          date(row.get("resultDate"))));
     }
-    return inputs;
+    return new LabInputs(inputs, skipped);
+  }
+
+  private void addPartialField(ObjectNode objectiveData) {
+    ArrayNode fields = objectiveData.has("fields") && objectiveData.get("fields").isArray()
+        ? (ArrayNode) objectiveData.get("fields") : objectMapper.createArrayNode();
+    ObjectNode entry = objectMapper.createObjectNode();
+    entry.put("name", "Leitura parcial");
+    entry.put("value",
+        "Algumas linhas não puderam ser lidas automaticamente; confira o documento original.");
+    fields.add(entry);
+    objectiveData.set("fields", fields);
   }
 
   private ObjectNode objectiveData(JsonNode objective) {

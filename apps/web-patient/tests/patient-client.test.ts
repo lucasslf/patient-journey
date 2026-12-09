@@ -290,7 +290,7 @@ test("confirm payload preserves unknown objective fields and lab originals", () 
   assert.deepEqual(request.objectiveData?.fields, [
     { source: "page-1", name: "Material", value: "Sangue" },
   ]);
-  assert.equal(request.labResults?.[0].parameterCode, "neutrophils");
+  assert.equal(request.labResults?.[0].parameterCode, null);
   assert.equal(request.labResults?.[0].value, "<1.000");
   assert.equal(request.labResults?.[0].unit, "/mm3");
   assert.equal(request.labResults?.[0].referenceLow, "1.500");
