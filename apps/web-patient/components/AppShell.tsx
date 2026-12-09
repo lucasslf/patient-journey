@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ApiError } from "../lib/api";
 import { navigateTo, patientRoutes } from "../lib/routes";
@@ -10,8 +11,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations("navegacao");
   const tCommon = useTranslations("comum");
   const { state, user, logout } = useAuth();
-  const [pathname, setPathname] = useState("");
-  useEffect(() => setPathname(window.location.pathname), []);
+  const pathname = usePathname() ?? "";
 
   async function handleLogout() {
     await logout().catch(() => undefined);

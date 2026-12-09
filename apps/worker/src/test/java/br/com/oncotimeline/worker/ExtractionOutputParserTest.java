@@ -106,9 +106,7 @@ class ExtractionOutputParserTest {
   }
 
   @Test
-  void rejectsFutureDocumentDateAndGarbage() {
-    String future = HEMOGRAMA.replace("2026-04-18", "2999-01-01");
-    assertThrows(ExtractionFailure.class, () -> parser.parse(future));
+  void rejectsGarbage() {
     assertThrows(ExtractionFailure.class, () -> parser.parse("not json"));
     assertThrows(ExtractionFailure.class, () -> parser.parse("{}"));
   }

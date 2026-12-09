@@ -144,7 +144,6 @@ resource "aws_lambda_function" "worker" {
   count = var.enable_worker ? 1 : 0
 
   function_name = "${var.project}-${var.environment}-extraction-worker"
-  depends_on    = [aws_cloudwatch_log_group.worker]
   role          = aws_iam_role.worker[0].arn
   handler       = var.worker_handler
   runtime       = var.worker_runtime
@@ -176,7 +175,7 @@ resource "aws_lambda_function" "worker" {
     }
   }
 
-  depends_on = [aws_iam_role_policy_attachment.worker_vpc]
+  depends_on = [aws_iam_role_policy_attachment.worker_vpc, aws_cloudwatch_log_group.worker]
 }
 
 resource "aws_lambda_event_source_mapping" "worker_sqs" {
