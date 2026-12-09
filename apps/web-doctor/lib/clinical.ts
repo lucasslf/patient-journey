@@ -257,7 +257,7 @@ export function labDraftFromResult(result: LabResult): LabResultDraft {
       : `${result.comparator && result.comparator !== "=" ? result.comparator : ""}${formatBrazilianNumber(result.valueNumeric)}`;
   return {
     id: result.id,
-    parameterCode: result.parameterCode,
+    parameterCode: null,
     parameterName: result.parameterName,
     value: result.originalValue ?? numeric,
     valueText: result.valueText ?? "",
@@ -276,7 +276,7 @@ function nullableTrimmed(value: string): string | null {
 
 export function labInputFromDraft(draft: LabResultDraft): LabResultInput {
   return {
-    parameterCode: draft.parameterCode,
+    parameterCode: null,
     parameterName: draft.parameterName.trim(),
     value: nullableTrimmed(draft.value),
     valueText: nullableTrimmed(draft.valueText),

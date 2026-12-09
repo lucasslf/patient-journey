@@ -183,7 +183,7 @@ export function labDraftFromResult(result: LabResult): LabResultDraft {
       : `${result.comparator && result.comparator !== "=" ? result.comparator : ""}${formatBrazilianNumber(result.valueNumeric)}`;
   return {
     id: result.id,
-    parameterCode: result.parameterCode,
+    parameterCode: null,
     parameterName: result.parameterName,
     // Original text preserves Brazilian thousands/decimal notation and the
     // comparator exactly as extracted; fall back to normalized numeric.
@@ -204,7 +204,7 @@ function nullableTrimmed(value: string): string | null {
 
 export function labInputFromDraft(draft: LabResultDraft): LabResultInput {
   return {
-    parameterCode: draft.parameterCode,
+    parameterCode: null,
     parameterName: draft.parameterName.trim(),
     value: nullableTrimmed(draft.value),
     valueText: nullableTrimmed(draft.valueText),

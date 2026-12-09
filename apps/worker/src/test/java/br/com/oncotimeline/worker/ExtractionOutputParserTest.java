@@ -113,4 +113,26 @@ class ExtractionOutputParserTest {
         assertThrows(ExtractionFailure.class, () -> parser.parse(json));
     assertEquals("illegible_document", failure.code());
   }
+
+  @Test
+  void duplicateAndBadRowsKeepExtractionPartialNotFailed() {
+    String json = HEMOGRAMA
+        .replace("{\"parameterCode\": null, \"parameterName\": \"Plaquetas\"",
+            "{\"parameterCode\": \"neutrophils_percent\", \"parameterName\": \"Neutrófilos\","
+                + " \"value\": \"850\", \"valueText\": null, \"unit\": \"/mm3\","
+                + " \"referenceLow\": null, \"referenceHigh\": null,"
+                + " \"referenceText\": null, \"resultDate\": null},"
+                + " {\"parameterCode\": null, \"parameterName\": \"Leucócitos\","
+                + " \"value\": \"800-900\", \"valueText\": null, \"unit\": \"/mm3\","
+                + " \"referenceLow\": null, \"referenceHigh\": null,"
+                + " \"referenceText\": null, \"resultDate\": null},"
+                + " {\"parameterCode\": null, \"parameterName\": \"Plaquetas\"");
+    ParsedExtraction extraction = parser.parse(json);
+    assertEquals("partial", extraction.legibility());
+    assertTrue(extraction.objectiveDataJson().contains("Leitura parcial"));
+    assertEquals(1, extraction.labResults().stream()
+        .filter(r -> r.parameterCode().equals("neutrophils")).count());
+    assertTrue(extraction.labResults().stream()
+        .anyMatch(r -> r.parameterCode().equals("platelets")));
+  }
 }
