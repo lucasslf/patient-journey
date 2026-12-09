@@ -235,7 +235,11 @@ class LabAlertServiceTest {
     when(labResultRepository.findByDocumentIdOrderByParameterNameAsc(document.getId()))
         .thenReturn(List.of(labResult("neutrophils", "Segmentados", "600", "=", "/µL")));
     when(labAlertRepository.saveAndFlush(any(LabAlert.class)))
-        .thenAnswer(invocation -> invocation.getArgument(0));
+        .thenAnswer(invocation -> {
+          LabAlert created = invocation.getArgument(0);
+          created.setId(UUID.randomUUID());
+          return created;
+        });
     service.reconcileDocument(document, AtorTipo.MEDICO, doctor.getUser().getId());
     verify(labAlertRepository).saveAndFlush(any(LabAlert.class));
   }
