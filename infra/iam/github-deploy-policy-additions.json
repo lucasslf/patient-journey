@@ -48,6 +48,18 @@
             "Effect": "Allow",
             "Resource": "*",
             "Sid": "DescribeCloudFrontPrefixList"
+        },
+        {
+            "Action": [
+                "logs:CreateLogGroup",
+                "logs:PutRetentionPolicy",
+                "logs:TagResource",
+                "logs:UntagResource",
+                "logs:ListTagsForResource"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:logs:sa-east-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/oncotimeline-*",
+            "Sid": "LambdaLogGroups"
         }
     ],
     "Version": "2012-10-17"

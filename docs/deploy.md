@@ -63,7 +63,12 @@ Criar na AWS uma role com:
   event source mappings da Lambda do worker (escopo
   `event-source-mapping:*` na conta/região) e origin request policies do
   CloudFront (CRUD escopado a `origin-request-policy/*` +
-  `cloudfront:ListOriginRequestPolicies` em `*`, que a AWS exige).
+  `cloudfront:ListOriginRequestPolicies` em `*`, que a AWS exige) e o
+  log group gerenciado da Lambda do worker (`logs:CreateLogGroup`/
+  `PutRetentionPolicy`/`TagResource`/`UntagResource`/
+  `ListTagsForResource` escopados a
+  `log-group:/aws/lambda/oncotimeline-*`; adicionado live em 2026-12-09
+  quando o deploy de staging falhou sem ele).
   Substituir `<AWS_ACCOUNT_ID>` ao aplicar; não alargar além disso sem
   registrar em `docs/decisions.md`. Acesso ao modelo Anthropic liberado na
   conta/região continua pré-requisito do worker (console do Bedrock →

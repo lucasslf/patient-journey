@@ -155,7 +155,11 @@ resource "aws_lambda_function" "worker" {
   timeout     = 150
   memory_size = 1024
   # Cost/abuse cap (lows): extraction is per-upload Bedrock spend.
-  reserved_concurrent_executions = 5
+  # Default null = disabled: reserved concurrency must leave >=10
+  # unreserved account-wide, and the current account limit is too low
+  # (reserved=5 failed the staging deploy). Opt in via
+  # worker_reserved_concurrent_executions once the limit is raised.
+  reserved_concurrent_executions = var.worker_reserved_concurrent_executions
 
   vpc_config {
     subnet_ids         = var.private_subnet_ids

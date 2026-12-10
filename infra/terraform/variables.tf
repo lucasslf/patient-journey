@@ -85,6 +85,17 @@ variable "enable_worker" {
   default     = false
 }
 
+variable "worker_reserved_concurrent_executions" {
+  description = "Reserved concurrency cap for the extraction worker (cost/abuse cap on per-upload Bedrock spend). Null (default) = no reservation: reserving requires the account concurrency limit to leave at least 10 unreserved, which the current low account limit cannot satisfy (staging deploy failed with reserved=5). Set e.g. 5 only after raising the account Lambda concurrency limit."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.worker_reserved_concurrent_executions == null || var.worker_reserved_concurrent_executions > 0
+    error_message = "worker_reserved_concurrent_executions must be null (disabled) or a positive number."
+  }
+}
+
 variable "worker_zip_path" {
   description = "Caminho do .zip do handler Lambda (apps/worker/dist/worker.zip, gerado por mvn package em apps/). Obrigatório quando enable_worker = true."
   type        = string
