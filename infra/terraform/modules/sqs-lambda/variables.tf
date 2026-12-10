@@ -87,7 +87,7 @@ variable "worker_reserved_concurrent_executions" {
   default     = null
 
   validation {
-    condition     = var.worker_reserved_concurrent_executions == null || var.worker_reserved_concurrent_executions > 0
+    condition     = coalesce(var.worker_reserved_concurrent_executions, 1) > 0
     error_message = "worker_reserved_concurrent_executions must be null (disabled) or a positive number."
   }
 }
