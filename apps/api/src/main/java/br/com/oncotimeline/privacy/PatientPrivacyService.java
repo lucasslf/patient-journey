@@ -1,6 +1,7 @@
 package br.com.oncotimeline.privacy;
 
 import br.com.oncotimeline.audit.AuditService;
+import br.com.oncotimeline.auth.AuthAttemptLimiter;
 import br.com.oncotimeline.common.ApiException;
 import br.com.oncotimeline.documents.Document;
 import br.com.oncotimeline.documents.DocumentDtos;
@@ -77,6 +78,7 @@ public class PatientPrivacyService {
   private final ExtractionQueue extractionQueue;
   private final TermoConsentimentoService termoService;
   private final PasswordEncoder passwordEncoder;
+  private final AuthAttemptLimiter attemptLimiter;
   private final AuditService auditService;
   private final ObjectMapper objectMapper;
   private final String privacyContactEmail;
@@ -96,6 +98,7 @@ public class PatientPrivacyService {
       ExtractionQueue extractionQueue,
       TermoConsentimentoService termoService,
       PasswordEncoder passwordEncoder,
+      AuthAttemptLimiter attemptLimiter,
       AuditService auditService,
       ObjectMapper objectMapper,
       @Value("${app.privacy.contact-email:}") String privacyContactEmail) {
@@ -110,6 +113,7 @@ public class PatientPrivacyService {
     this.extractionQueue = extractionQueue;
     this.termoService = termoService;
     this.passwordEncoder = passwordEncoder;
+    this.attemptLimiter = attemptLimiter;
     this.auditService = auditService;
     this.objectMapper = objectMapper;
     this.privacyContactEmail = privacyContactEmail == null ? "" : privacyContactEmail.trim();
@@ -305,10 +309,14 @@ public class PatientPrivacyService {
         .orElseThrow(() -> new IllegalStateException(
             "Patient user without account: " + patientUserId));
     entityManager.refresh(lockedUser);
+    // Deletion password check is throttled like password change (lows).
+    var reservation = attemptLimiter.reserve(
+        java.util.List.of(AuthAttemptLimiter.passwordChangeUser(patientUserId)));
     if (!passwordEncoder.matches(request.senha(), lockedUser.getSenhaHash())) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "credenciais_invalidas",
           "Senha inválida.");
     }
+    attemptLimiter.release(reservation);
     Instant now = Instant.now();
     Instant purgeAfter = now.plus(Duration.ofDays(30));
     patient.setDeletionRequestedAt(now);

@@ -69,6 +69,7 @@ class PatientPrivacyServiceTest {
   @Mock private ExtractionQueue extractionQueue;
   @Mock private TermoConsentimentoService termoService;
   @Mock private PasswordEncoder passwordEncoder;
+  @Mock private br.com.oncotimeline.auth.AuthAttemptLimiter attemptLimiter;
   @Mock private AuditService auditService;
 
   private PatientPrivacyService service;
@@ -83,9 +84,11 @@ class PatientPrivacyServiceTest {
         patientRepository, userRepository, consentRecordRepository,
         refreshTokenRepository, documentRepository, labResultRepository,
         manualEventRepository, documentStorage, extractionQueue, termoService,
-        passwordEncoder, auditService, objectMapper, "");
+        passwordEncoder, attemptLimiter, auditService, objectMapper, "");
     patient = patient();
     consent = consent(patient);
+    lenient().when(attemptLimiter.reserve(org.mockito.ArgumentMatchers.anyList()))
+        .thenReturn(new br.com.oncotimeline.auth.AuthAttemptLimiter.Reservation(java.util.List.of()));
     lenient().when(patientRepository.findByUserId(patient.getUser().getId()))
         .thenReturn(Optional.of(patient));
     // M1/M11: privacy mutations lock the patient row; deletion also locks

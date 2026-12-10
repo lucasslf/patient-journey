@@ -45,7 +45,7 @@ public final class CadastroDtos {
       String servicoReferencia,
 
       @NotBlank(message = "Senha é obrigatória.")
-      @Size(min = 8, message = "Senha deve ter ao menos 8 caracteres.")
+      @Size(min = 12, max = 72, message = "Senha deve ter entre 12 e 72 caracteres.")
       String senha,
 
       @NotNull(message = "Consentimento é obrigatório.")

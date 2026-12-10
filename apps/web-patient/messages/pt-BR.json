@@ -17,7 +17,7 @@
     "vaziaDescricao": "Envie seu primeiro exame para começar a organizar sua jornada."
   },
   "cadastro": {
-    "aceitoConsentimento": "Li o termo de consentimento e autorizo o compartilhamento dos meus documentos com meu médico responsável.",
+    "aceitoConsentimento": "Li o termo de consentimento e autorizo o compartilhamento com meu médico e a leitura automática por inteligência artificial, que pode processar o documento fora do Brasil, conforme o termo.",
     "botao": "Criar minha conta",
     "cidade": "Cidade",
     "consentimentoTitulo": "Consentimento (LGPD)",
@@ -33,7 +33,7 @@
     "nome": "Nome completo",
     "semToken": "Abra o link de convite enviado pelo seu médico para criar sua conta.",
     "senha": "Senha",
-    "senhaAjuda": "Use pelo menos 8 caracteres.",
+    "senhaAjuda": "Use entre 12 e 72 caracteres.",
     "servicoReferencia": "Serviço de referência (se houver)",
     "sexo": "Sexo",
     "sucesso": "Conta criada. Entre com seu e-mail e senha.",

@@ -2,6 +2,7 @@ package br.com.oncotimeline.worker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +54,14 @@ class ExtractionOutputParserTest {
       """;
 
   @Test
+  void futureDocumentDateIsDroppedNotTerminal() {
+    ParsedExtraction extraction = parser.parse(
+        HEMOGRAMA.replace("2026-04-18", "2099-04-18"));
+    assertNull(extraction.documentDate());
+    assertEquals(4, extraction.labResults().size());
+  }
+
+  @Test
   void mapsSegmentadosToNeutrophilsAndNormalizesBrazilianValues() {
     ParsedExtraction extraction = parser.parse(HEMOGRAMA);
 
@@ -97,9 +106,7 @@ class ExtractionOutputParserTest {
   }
 
   @Test
-  void rejectsFutureDocumentDateAndGarbage() {
-    String future = HEMOGRAMA.replace("2026-04-18", "2999-01-01");
-    assertThrows(ExtractionFailure.class, () -> parser.parse(future));
+  void rejectsGarbage() {
     assertThrows(ExtractionFailure.class, () -> parser.parse("not json"));
     assertThrows(ExtractionFailure.class, () -> parser.parse("{}"));
   }

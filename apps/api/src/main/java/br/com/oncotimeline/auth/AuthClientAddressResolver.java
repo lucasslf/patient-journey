@@ -37,15 +37,29 @@ public class AuthClientAddressResolver {
   }
 
   private String stripPort(String value) {
-    if (value.startsWith("[")) {
-      int end = value.indexOf(']');
-      return end > 0 ? value.substring(1, end) : value;
+    String host = value;
+    if (host.startsWith("[")) {
+      int end = host.indexOf(']');
+      host = end > 0 ? host.substring(1, end) : host;
+    } else {
+      int colon = host.lastIndexOf(':');
+      if (colon > 0 && host.indexOf(':') == colon) {
+        host = host.substring(0, colon); // IPv4 host:port
+      } else if (host.chars().filter(c -> c == ':').count() > 7
+          && !host.contains("::")) {
+        // Unbracketed IPv6 with appended :port has 8 colons; drop the port
+        // so the limiter bucket is per-address, not per-source-port.
+        host = host.substring(0, colon);
+      }
     }
-    int colon = value.lastIndexOf(':');
-    // IPv4 host:port has exactly one colon; bare IPv6 has several.
-    if (colon > 0 && value.indexOf(':') == colon) {
-      return value.substring(0, colon);
+    // Bucket IPv6 by /64: privacy rotation within a household prefix must
+    // not mint fresh limiter buckets.
+    if (host.contains(":")) {
+      String[] groups = host.split(":", -1);
+      if (groups.length >= 4 && !host.contains("::")) {
+        return String.join(":", groups[0], groups[1], groups[2], groups[3]) + "::/64";
+      }
     }
-    return value;
+    return host;
   }
 }

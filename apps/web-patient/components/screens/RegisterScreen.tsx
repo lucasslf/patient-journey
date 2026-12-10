@@ -28,7 +28,7 @@ interface RegistrationForm {
 const initialForm: RegistrationForm = {
   nome: "",
   dataNascimento: "",
-  sexo: "feminino",
+  sexo: "prefiro_nao_informar",
   telefone: "",
   email: "",
   cidade: "",
@@ -181,7 +181,7 @@ export function RegisterScreen() {
               </div>
               <div className="field field-wide">
                 <label htmlFor="senha">{t("senha")}</label>
-                <input id="senha" type="password" autoComplete="new-password" required minLength={8} aria-describedby="senha-ajuda" value={form.senha} onChange={(e) => update("senha", e.target.value)} />
+                <input id="senha" type="password" autoComplete="new-password" required minLength={12} maxLength={72} aria-describedby="senha-ajuda" value={form.senha} onChange={(e) => update("senha", e.target.value)} />
                 <small id="senha-ajuda">{t("senhaAjuda")}</small>
               </div>
             </div>

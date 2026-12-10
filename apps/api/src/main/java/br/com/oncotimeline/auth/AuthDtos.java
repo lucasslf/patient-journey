@@ -18,7 +18,6 @@ public final class AuthDtos {
       String email,
 
       @NotBlank(message = "Senha é obrigatória.")
-      @Size(min = 8, message = "Senha deve ter ao menos 8 caracteres.")
       String senha) {
   }
 

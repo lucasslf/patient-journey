@@ -229,7 +229,8 @@ public class ExtractionOutputParser {
       throw invalidOutput();
     }
     if (parsed.isAfter(LocalDate.now(BRAZIL_ZONE)) || parsed.getYear() < 1900) {
-      throw invalidOutput();
+      // Implausible printed date: drop the date, keep the extraction.
+      return null;
     }
     return parsed;
   }

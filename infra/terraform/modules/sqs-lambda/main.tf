@@ -134,6 +134,12 @@ resource "aws_iam_role_policy" "worker_access" {
   })
 }
 
+resource "aws_cloudwatch_log_group" "worker" {
+  count             = var.enable_worker ? 1 : 0
+  name              = "/aws/lambda/${var.project}-${var.environment}-extraction-worker"
+  retention_in_days = 30
+}
+
 resource "aws_lambda_function" "worker" {
   count = var.enable_worker ? 1 : 0
 
@@ -148,6 +154,8 @@ resource "aws_lambda_function" "worker" {
   # levar ~90s) + leitura do original + escrita. Visibility da fila = 6x isto.
   timeout     = 150
   memory_size = 1024
+  # Cost/abuse cap (lows): extraction is per-upload Bedrock spend.
+  reserved_concurrent_executions = 5
 
   vpc_config {
     subnet_ids         = var.private_subnet_ids
@@ -167,7 +175,7 @@ resource "aws_lambda_function" "worker" {
     }
   }
 
-  depends_on = [aws_iam_role_policy_attachment.worker_vpc]
+  depends_on = [aws_iam_role_policy_attachment.worker_vpc, aws_cloudwatch_log_group.worker]
 }
 
 resource "aws_lambda_event_source_mapping" "worker_sqs" {

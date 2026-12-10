@@ -11,7 +11,7 @@ server:
 
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:oncotimeline}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:oncotimeline}?sslmode=${DB_SSLMODE:disable}
     username: ${DB_USERNAME:oncotimeline_app}
     password: ${DB_PASSWORD:}
   jpa:
