@@ -11,7 +11,7 @@
   </parent>
 
   <artifactId>worker</artifactId>
-  <name>OncoTimeline extraction worker</name>
+  <name>Patient Journey extraction worker</name>
   <description>
     Plain Java 21 Lambda handler (no Spring): SQS document_id in, one
     structured Bedrock Converse classify-and-extract call, normalized

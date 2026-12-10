@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# OncoTimeline API — Java 21 + Spring Boot 4.1.3
+# Patient Journey API — Java 21 + Spring Boot 4.1.3
 # Build (contexto é apps/, porque a API depende do módulo document-core):
 #   docker build -f api/Dockerfile -t oncotimeline-api .
 # A imagem é publicada no ECR pelo CI (.github/workflows/deploy.yml).

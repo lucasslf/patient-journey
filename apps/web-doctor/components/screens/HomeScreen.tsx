@@ -26,7 +26,7 @@ export function HomeScreen() {
   return (
     <AppShell>
       <section className="hero card">
-        <p className="eyebrow">OncoTimeline</p>
+        <p className="eyebrow">Patient Journey</p>
         <h1>Área do médico</h1>
         <p>
           Pacientes vinculados, documentos organizados, linha do tempo compartilhada e

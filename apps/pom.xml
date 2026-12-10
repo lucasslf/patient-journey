@@ -14,7 +14,7 @@
   <artifactId>oncotimeline-apps</artifactId>
   <version>0.1.0</version>
   <packaging>pom</packaging>
-  <name>OncoTimeline apps</name>
+  <name>Patient Journey apps</name>
 
   <modules>
     <module>document-core</module>

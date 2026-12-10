@@ -14,8 +14,8 @@
   <groupId>br.com.oncotimeline</groupId>
   <artifactId>oncotimeline-api</artifactId>
   <version>0.1.0</version>
-  <name>OncoTimeline API</name>
-  <description>API REST do Patient Journey (OncoTimeline) — MVP 1, Fase 0.</description>
+  <name>Patient Journey API</name>
+  <description>API REST do Patient Journey — MVP 1, Fase 0.</description>
 
   <properties>
     <java.version>21</java.version>

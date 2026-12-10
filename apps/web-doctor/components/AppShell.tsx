@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <header className="app-header">
         <Link className="brand" href={doctorRoutes.dashboard}>
-          OncoTimeline
+          Patient Journey
           <span>área do médico</span>
         </Link>
         {state === "authenticated" && user ? (

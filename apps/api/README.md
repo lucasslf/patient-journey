@@ -1,4 +1,4 @@
-# API REST (OncoTimeline) — Fase 0
+# API REST (Patient Journey) — Fase 0
 
 Java 21 + Spring Boot 4.1.3, Maven, Flyway. Implementa os endpoints da
 Fase 0 do contrato (`docs/openapi.yaml`): auth (login/refresh/logout),

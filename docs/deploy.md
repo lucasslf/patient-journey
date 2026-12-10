@@ -10,7 +10,7 @@ primeiro deploy, e o passo a passo.
 |---|---|---|
 | Conta AWS com acesso administrativo (ou poder de criar roles, S3, RDS, ECS) | Criar a infra e o acesso do CI | — |
 | E-mail de alertas | Assinar o tópico SNS (billing $60/mês, ECS, RDS, ALB) | `alert_email` no `terraform.tfvars` de cada ambiente |
-| Domínio (quando existir) | Trocar os placeholders `oncotimeline.local` e ligar HTTPS | `docs/openapi.yaml`, Terraform (ACM), CloudFront |
+| Domínio (quando existir) | Trocar os placeholders `patient-journey.local` e ligar HTTPS | `docs/openapi.yaml`, Terraform (ACM), CloudFront |
 | Role OIDC para o GitHub Actions | Deploy sem guardar chave AWS no GitHub | Secret `AWS_DEPLOY_ROLE_ARN` no repositório |
 | ID da conta AWS | O CI monta os ARNs (ECR, etc.) | Secret `AWS_ACCOUNT_ID` no repositório |
 | Ambiente `production` no GitHub | Gate de aprovação do deploy de produção | Settings > Environments > production > Required reviewers |

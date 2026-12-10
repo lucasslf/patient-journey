@@ -11,7 +11,7 @@
   </parent>
 
   <artifactId>document-core</artifactId>
-  <name>OncoTimeline document core</name>
+  <name>Patient Journey document core</name>
   <description>
     Shared document domain logic used by both deployables: the API
     (apps/api) and the extraction worker Lambda (apps/worker). Plain Java,

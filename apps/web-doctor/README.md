@@ -1,4 +1,4 @@
-# Web do médico (OncoTimeline)
+# Web do médico (Patient Journey)
 
 Next.js + TypeScript, SSR, em pt-BR. Servida pelo CloudFront/ALB em
 `/medico/*` (basePath `/medico`); em desenvolvimento, em

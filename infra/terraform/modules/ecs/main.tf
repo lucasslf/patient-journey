@@ -380,7 +380,7 @@ resource "aws_ecs_task_definition" "api" {
       { name = "DB_PORT", value = "5432" },
       { name = "DB_NAME", value = var.db_name },
       { name = "DB_SSLMODE", value = "require" },
-      { name = "PUBLIC_URL", value = length(var.auth_allowed_origins) > 0 ? var.auth_allowed_origins[0] : "https://app.oncotimeline.local" },
+      { name = "PUBLIC_URL", value = length(var.auth_allowed_origins) > 0 ? var.auth_allowed_origins[0] : "https://app.patient-journey.local" },
       { name = "S3_DOCUMENTS_BUCKET", value = var.documents_bucket_name },
       { name = "SQS_EXTRACTION_QUEUE_URL", value = var.extraction_queue_url },
       { name = "AWS_REGION", value = var.aws_region },

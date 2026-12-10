@@ -1,4 +1,4 @@
-# App do paciente (OncoTimeline)
+# App do paciente (Patient Journey)
 
 PWA em Next.js + TypeScript, export estático, em pt-BR. Servido pelo
 CloudFront a partir do S3 (sem servidor); em desenvolvimento, em

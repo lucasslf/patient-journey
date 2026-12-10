@@ -1,4 +1,4 @@
-# OncoTimeline — composição dos módulos (Fase 0).
+# Patient Journey — composição dos módulos (Fase 0).
 #
 # Ordem de criação (o Terraform resolve as dependências sozinho):
 #   vpc -> rds, s3, ecs, sqs-lambda -> cloudfront, alarms
