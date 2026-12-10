@@ -76,8 +76,13 @@ public class ContentPreparer {
     }
     try (PDDocument pdf = Loader.loadPDF(bytes)) {
       if (pdf.isEncrypted()) {
-        throw new ExtractionFailure("pdf_password_protected",
-            "Este PDF está protegido por senha. Envie uma cópia sem senha.");
+        // Lab PDFs are often encrypted with an owner password / permission
+        // restrictions but an empty user password: they open without a
+        // password, so isEncrypted() alone does not mean the patient must
+        // supply one. Loader.loadPDF above already throws
+        // InvalidPasswordException when a real open password is required.
+        // For the copy sent to the model, drop the restrictions.
+        pdf.setAllSecurityToBeRemoved(true);
       }
       int pages = pdf.getNumberOfPages();
       if (pages == 0) {

@@ -13,7 +13,10 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -55,6 +58,50 @@ class ContentPreparerTest {
       assertTrue(part.bytes().length <= ContentPreparer.MAX_DOCUMENT_BLOCK_BYTES);
       assertTrue(part.name().startsWith("document-part-"));
     }
+  }
+
+  @Test
+  void ownerPasswordOnlyPdfOpensWithoutPasswordAndIsAccepted() throws IOException {
+    // Common lab PDF shape: owner password + restrictions, empty user
+    // password. It opens with no password, so it must not be rejected as
+    // password-protected.
+    byte[] pdf;
+    try (PDDocument doc = new PDDocument();
+         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      doc.addPage(new PDPage(PDRectangle.A4));
+      AccessPermission permissions = new AccessPermission();
+      permissions.setCanExtractContent(false);
+      doc.protect(new StandardProtectionPolicy("owner-secret", "", permissions));
+      doc.save(out);
+      pdf = out.toByteArray();
+    }
+    try (PDDocument check = Loader.loadPDF(pdf)) {
+      assertTrue(check.isEncrypted(), "fixture must be encrypted");
+    }
+
+    var parts = preparer.prepare(document("application/pdf", pdf.length), pdf);
+
+    assertEquals(1, parts.size());
+    try (PDDocument prepared = Loader.loadPDF(parts.get(0).bytes())) {
+      assertFalse(prepared.isEncrypted(), "model copy must have security removed");
+    }
+  }
+
+  @Test
+  void userPasswordPdfStillFailsAsPasswordProtected() throws IOException {
+    byte[] pdf;
+    try (PDDocument doc = new PDDocument();
+         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      doc.addPage(new PDPage(PDRectangle.A4));
+      doc.protect(new StandardProtectionPolicy(
+          "owner-secret", "user-secret", new AccessPermission()));
+      doc.save(out);
+      pdf = out.toByteArray();
+    }
+
+    ExtractionFailure failure = assertThrows(ExtractionFailure.class,
+        () -> preparer.prepare(document("application/pdf", pdf.length), pdf));
+    assertEquals("pdf_password_protected", failure.code());
   }
 
   @Test
