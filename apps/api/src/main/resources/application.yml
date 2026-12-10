@@ -1,4 +1,4 @@
-# OncoTimeline API — Fase 0
+# Patient Journey API — Fase 0
 # Todas as credenciais vêm de variáveis de ambiente (injetadas pelo ECS a
 # partir do Secrets Manager). Nada de segredo neste arquivo.
 
@@ -51,7 +51,7 @@ app:
     max-slots-per-doctor: 5
   # URL pública do app do paciente, usada para montar o link do convite.
   # Trocar quando o domínio existir (hoje é placeholder — ver docs/deploy.md).
-  public-url: ${PUBLIC_URL:https://app.oncotimeline.local}
+  public-url: ${PUBLIC_URL:https://app.patient-journey.local}
   documents:
     # Bucket name (not ARN) and queue URL are injected by Terraform/ECS.
     # Empty values keep local/CI startup working; document storage/queue

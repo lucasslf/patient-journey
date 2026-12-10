@@ -5,7 +5,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
-  "description": "App do paciente (OncoTimeline) — PWA, Next.js + TypeScript, export estático, pt-BR.",
+  "description": "App do paciente (Patient Journey) — PWA, Next.js + TypeScript, export estático, pt-BR.",
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

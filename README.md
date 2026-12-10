@@ -1,4 +1,4 @@
-# Patient Journey (OncoTimeline)
+# Patient Journey
 
 App para pacientes oncológicos e seus médicos: o paciente envia resultados
 de exames, a IA extrai os dados objetivos e monta uma linha do tempo da

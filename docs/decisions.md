@@ -4,6 +4,18 @@ Decisões fechadas pelo usuário (não reabrir) estão no plano de
 implementação (§1). Este arquivo registra as decisões **técnicas** tomadas
 ao construir a fundação, com o motivo e o que ficou aberto.
 
+## Nome do produto (2026-12-10)
+
+O nome do produto é **Patient Journey**. "OncoTimeline" nunca foi o nome
+acordado e não deve aparecer em nenhuma superfície visível ao usuário
+(UI, manifest, consentimento vigente, relatórios, docs do produto).
+`oncotimeline` permanece apenas como codinome interno em identificadores
+cuja troca quebraria deploy/dados/sessões: recursos AWS
+(`oncotimeline-*`), pacote Java `br.com.oncotimeline`, nome do banco,
+cookies de refresh, chaves legadas de sessão/locks e comentários de
+migrações já aplicadas (checksum do Flyway). É codinome interno, não
+marca nem nome do produto.
+
 ## Fechadas nesta fase
 
 | Decisão | Escolha | Motivo |
@@ -31,7 +43,7 @@ ao construir a fundação, com o motivo e o que ficou aberto.
 | Item | Estado | Próximo passo |
 |---|---|---|
 | Linguagem do backend | **Decidida: Java 21 + Spring Boot 4.1.3** | API implementada na Fase 0; worker Lambda também Java 21 (handler puro, sem Spring), decisão de 2026-12-07. |
-| Domínio | Não escolhido | Trocar os placeholders `oncotimeline.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
+| Domínio | Não escolhido | Trocar os placeholders `patient-journey.local` em `docs/openapi.yaml` e configurar ACM + HTTPS (ALB e CloudFront hoje são HTTP). |
 | Engine do PDF | **Decidida na Fase 5 (2026-12-08): OpenPDF programático** | Sem Chromium sidecar; ver seção da Fase 5. |
 | Push de alertas | Provisório (2026-12-07) | **Só selo vermelho no painel, sem push por enquanto** (implementado na Fase 4, fatia 1). Os médicos ainda não responderam; corrigir depois se necessário. Nenhuma plumbing de push nesta fatia. |
 | Validação da extração por IA | Provisório (2026-12-07) | **Validação leve, sem fila obrigatória de revisão.** O paciente confirma/corrige os dados objetivos; o médico pode validar/corrigir depois. Pendente da resposta dos médicos. |

@@ -44,7 +44,7 @@ class InviteServiceTest {
   @BeforeEach
   void setup() {
     inviteService = new InviteService(doctorRepository, patientRepository,
-        inviteTokenRepository, auditService, 30, 5, "https://app.oncotimeline.local");
+        inviteTokenRepository, auditService, 30, 5, "https://app.patient-journey.local");
   }
 
   @Test
@@ -70,7 +70,7 @@ class InviteServiceTest {
         inviteService.criarConvite(doctor.getUser().getId());
 
     assertEquals(InviteStatus.PENDENTE, criado.status());
-    assertTrue(criado.link().startsWith("https://app.oncotimeline.local/pt-BR/cadastro.html?token="));
+    assertTrue(criado.link().startsWith("https://app.patient-journey.local/pt-BR/cadastro.html?token="));
     assertTrue(criado.link().length() > 60); // link + token opaco
     verify(inviteTokenRepository).save(any(InviteToken.class));
   }

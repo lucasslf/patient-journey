@@ -25,13 +25,13 @@ public class TermoConsentimentoService {
   private final String hash;
 
   public TermoConsentimentoService(
-      @Value("classpath:termo-consentimento/2026-12-08-v2.txt") Resource termo) {
+      @Value("classpath:termo-consentimento/2026-12-10-v3.txt") Resource termo) {
     try {
       this.texto = termo.getContentAsString(StandardCharsets.UTF_8);
     } catch (IOException e) {
       throw new IllegalStateException("Não foi possível ler o termo de consentimento.", e);
     }
-    this.versao = "2026-12-08-v2";
+    this.versao = "2026-12-10-v3";
     this.hash = CryptoUtils.sha256Hex(texto);
   }
 

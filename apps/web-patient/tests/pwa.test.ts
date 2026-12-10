@@ -15,6 +15,8 @@ test("manifest references installable PNG and maskable icons", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("manifest.webmanifest", publicDir), "utf8"),
   );
+  assert.equal(manifest.name, "Patient Journey");
+  assert.equal(manifest.short_name, "Patient Journey");
   assert.equal(manifest.start_url, "/pt-BR.html");
   assert.deepEqual(pngSize("icons/icon-192.png"), [192, 192]);
   assert.deepEqual(pngSize("icons/icon-512.png"), [512, 512]);
@@ -53,7 +55,7 @@ function loadServiceWorker() {
     }),
     match: async (request: Request | string) =>
       cache.get(typeof request === "string" ? request : new URL(request.url).pathname),
-    keys: async () => ["oncotimeline-patient-shell-v1", "oncotimeline-patient-shell-v2"],
+    keys: async () => ["oncotimeline-patient-shell-v1", "patient-journey-patient-shell-v3"],
     delete: async (name: string) => {
       deleted.push(name);
       return true;

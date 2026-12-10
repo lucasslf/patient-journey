@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: OncoTimeline API
+  title: Patient Journey API
   description: |
-    API REST do Patient Journey (OncoTimeline) — MVP 1.
+    API REST do Patient Journey — MVP 1.
 
     **Escopo desta especificação: Fase 0 (Épico 1), Fase 1 (documentos,
     worker de extração e PWA do paciente), Fase 2, fatia 1 (eventos
@@ -30,16 +30,16 @@ info:
       guarda apenas o hash SHA-256.
   version: 0.1.0
   contact:
-    name: Patient Journey (OncoTimeline)
+    name: Patient Journey
     url: https://github.com/lucasslf/patient-journey
   license:
     name: A definir pelo usuário
 servers:
   # ATENÇÃO: domínios placeholder. O domínio real é uma decisão do usuário
   # (ver docs/deploy.md) — trocar aqui antes do primeiro deploy.
-  - url: https://staging.oncotimeline.local/api
+  - url: https://staging.patient-journey.local/api
     description: Staging (sa-east-1)
-  - url: https://app.oncotimeline.local/api
+  - url: https://app.patient-journey.local/api
     description: Produção — piloto (sa-east-1)
 tags:
   - name: Auth
@@ -2140,7 +2140,7 @@ components:
                 Link completo com o token em claro. Devolvido **uma única
                 vez**; a API não o mostra novamente. Entregar ao paciente
                 pelo canal combinado com o médico.
-              example: https://app.oncotimeline.local/pt-BR/cadastro.html?token=EXEMPLO-DE-TOKEN
+              example: https://app.patient-journey.local/pt-BR/cadastro.html?token=EXEMPLO-DE-TOKEN
     PacienteCadastro:
       type: object
       description: Campos do cadastro (PRD RF-03). Obrigatórios salvo indicação.

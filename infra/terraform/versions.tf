@@ -1,4 +1,4 @@
-# OncoTimeline — Terraform raiz
+# Patient Journey — Terraform raiz
 # Região única: sa-east-1 (São Paulo). O alarme de billing usa um provider
 # aliado em us-east-1 porque a métrica AWS/Billing só existe lá.
 

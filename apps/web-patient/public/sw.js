@@ -5,7 +5,7 @@
 // requests carrying an Authorization header. Clinical data therefore stays
 // online-only; offline navigation can show the shell, which then reports
 // that data could not be loaded instead of presenting stale clinical data.
-const CACHE_NAME = "oncotimeline-patient-shell-v2";
+const CACHE_NAME = "patient-journey-patient-shell-v3";
 const CORE_ASSETS = [
   "/",
   "/index.html",

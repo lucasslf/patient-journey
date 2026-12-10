@@ -3,13 +3,13 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OncoTimeline",
+  title: "Patient Journey",
   description: "Sua jornada oncológica organizada em um só lugar.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "OncoTimeline",
+    title: "Patient Journey",
   },
 };
 
