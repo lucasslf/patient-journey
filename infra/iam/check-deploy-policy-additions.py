@@ -40,6 +40,16 @@ EXPECTED = {
         {"cloudfront:ListOriginRequestPolicies"},
         {"*"},  # List* has no resource-level permission
     ),
+    "LambdaLogGroups": (
+        {
+            "logs:CreateLogGroup",
+            "logs:PutRetentionPolicy",
+            "logs:TagResource",
+            "logs:UntagResource",
+            "logs:ListTagsForResource",
+        },
+        {"arn:aws:logs:sa-east-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/oncotimeline-*"},
+    ),
     "DescribeCloudFrontPrefixList": (
         {"ec2:DescribeManagedPrefixLists", "ec2:GetManagedPrefixListEntries"},
         {"*"},  # Describe* has no resource-level permission

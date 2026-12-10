@@ -62,20 +62,21 @@ module "ecs" {
 }
 
 module "sqs_lambda" {
-  source                = "./modules/sqs-lambda"
-  project               = var.project
-  environment           = var.environment
-  vpc_id                = module.vpc.vpc_id
-  private_subnet_ids    = module.vpc.private_subnet_ids
-  security_group_id     = module.vpc.worker_security_group_id
-  enable_worker         = var.enable_worker
-  worker_zip_path       = var.worker_zip_path
-  bedrock_model_id      = var.bedrock_model_id
-  documents_bucket_arn  = module.s3.documents_bucket_arn
-  documents_bucket_name = module.s3.documents_bucket_name
-  db_host               = module.rds.address
-  db_name               = var.db_name
-  db_secret_arn         = module.rds.master_secret_arn
+  source                                = "./modules/sqs-lambda"
+  project                               = var.project
+  environment                           = var.environment
+  vpc_id                                = module.vpc.vpc_id
+  private_subnet_ids                    = module.vpc.private_subnet_ids
+  security_group_id                     = module.vpc.worker_security_group_id
+  enable_worker                         = var.enable_worker
+  worker_reserved_concurrent_executions = var.worker_reserved_concurrent_executions
+  worker_zip_path                       = var.worker_zip_path
+  bedrock_model_id                      = var.bedrock_model_id
+  documents_bucket_arn                  = module.s3.documents_bucket_arn
+  documents_bucket_name                 = module.s3.documents_bucket_name
+  db_host                               = module.rds.address
+  db_name                               = var.db_name
+  db_secret_arn                         = module.rds.master_secret_arn
 }
 
 module "cloudfront" {
