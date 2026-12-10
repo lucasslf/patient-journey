@@ -167,7 +167,9 @@ resource "aws_iam_role_policy" "api_task" {
     Statement = [
       {
         Sid      = "S3Documentos"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        # GetObjectVersion: download URLs are presigned for a specific
+        # object version, so S3 authorizes them as GetObjectVersion.
+        Action   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
         Effect   = "Allow"
         Resource = ["${var.documents_bucket_arn}/*"]
       },
