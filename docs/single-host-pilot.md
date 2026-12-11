@@ -151,4 +151,4 @@ Only after the soak passes, in its own reviewed change:
 
 | Date | Backup key | Duration | Result | By |
 |---|---|---|---|---|
-| _pending first run_ | | | | |
+| 2026-12-11 | `daily/2026-12-11.dump` | 3s | success (flyway=16, users=4) | |
