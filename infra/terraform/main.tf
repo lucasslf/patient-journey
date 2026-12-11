@@ -107,6 +107,8 @@ module "sqs_lambda" {
   worker_reserved_concurrent_executions = var.worker_reserved_concurrent_executions
   worker_zip_path                       = var.worker_zip_path
   bedrock_model_id                      = var.bedrock_model_id
+  extraction_provider                   = var.extraction_provider
+  gemini_model_id                       = var.gemini_model_id
   documents_bucket_arn                  = module.s3.documents_bucket_arn
   documents_bucket_name                 = module.s3.documents_bucket_name
   # Cutover: worker writes extraction results to host Postgres instead

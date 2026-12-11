@@ -91,3 +91,20 @@ variable "worker_reserved_concurrent_executions" {
     error_message = "worker_reserved_concurrent_executions must be null (disabled) or a positive number."
   }
 }
+
+variable "extraction_provider" {
+  description = "Model provider for extraction: gemini (pilot default, direct Gemini Flash API) or bedrock (kept for later; account quota is currently zero)."
+  type        = string
+  default     = "gemini"
+
+  validation {
+    condition     = contains(["gemini", "bedrock"], var.extraction_provider)
+    error_message = "extraction_provider must be gemini or bedrock."
+  }
+}
+
+variable "gemini_model_id" {
+  description = "Gemini Flash model id called by the worker when extraction_provider = gemini."
+  type        = string
+  default     = "gemini-3.8-flash"
+}
