@@ -380,7 +380,9 @@ resource "aws_instance" "host" {
     delete_on_termination = false
   }
 
-  user_data = templatefile("${path.module}/files/user-data.sh.tftpl", {
+  # Rendered bootstrap exceeds EC2's 16 KB user_data limit; gzip it.
+  # cloud-init detects the gzip magic and decompresses before running.
+  user_data_base64 = base64gzip(templatefile("${path.module}/files/user-data.sh.tftpl", {
     project                = var.project
     environment            = var.environment
     aws_region             = var.aws_region
@@ -406,7 +408,7 @@ resource "aws_instance" "host" {
     restore_drill_script   = file("${path.module}/files/restore-drill.sh")
     deploy_script          = file("${path.module}/files/deploy.sh")
     refresh_env_script     = file("${path.module}/files/refresh-env.sh")
-  })
+  }))
   user_data_replace_on_change = false
 
   tags = { Name = local.name }
@@ -415,7 +417,7 @@ resource "aws_instance" "host" {
     # A new AL2023 AMI or bootstrap tweak must never replace the pilot
     # host (and its local Postgres) as a side effect of an unrelated
     # apply. Host replacement is a deliberate, documented operation.
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami, user_data, user_data_base64]
   }
 }
 
