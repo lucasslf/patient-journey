@@ -589,3 +589,25 @@ marca nem nome do produto.
   **OWNER DECISION REQUIRED** (sem inventar canais), playbooks ganharam
   comandos/identificadores e contas semeadas usam
   `must_change_password` (V16) com bloqueio server-side até a troca.
+
+## Extraction provider: Gemini Flash for the pilot (2026-12-11)
+
+- Bedrock extraction is blocked: the account's applied TPM quota for every
+  Claude model is 0 (published default 6,000,000), which surfaces as
+  `AccessDeniedException: ... is not available for this account`. Agreement,
+  authorization, entitlement and region are all AVAILABLE/AUTHORIZED.
+- Pilot principle (user, 2026-12-11): concept proof, nobody paying yet,
+  cheapest adequate model wins, no SOTA required. The worker therefore
+  defaults to `EXTRACTION_PROVIDER=gemini` (Gemini Flash direct API, model
+  configurable via `GEMINI_MODEL_ID`); the Bedrock path stays behind
+  `EXTRACTION_PROVIDER=bedrock` for later.
+- The Gemini API key lives in Secrets Manager
+  (`<project>-<environment>-gemini-api-key`); Terraform creates only a
+  `REPLACE_ME` placeholder and ignores later value changes. The real key is
+  set out of band and never committed. The worker refuses to run with the
+  placeholder.
+- **Free-tier data caveat:** Google may use free-tier content to improve its
+  products. Until the Google project is on the paid tier, only synthetic or
+  the team's own test documents may be sent for extraction — never real
+  patient documents. Consent/LGPD wording for the Gemini processor must be
+  reviewed before real patient data flows through it.

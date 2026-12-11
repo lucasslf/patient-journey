@@ -86,7 +86,6 @@ public class ExtractionHandler implements RequestHandler<SQSEvent, Void> {
   private static ExtractionService buildService() {
     String region = env("AWS_REGION", "sa-east-1");
     String bucket = requiredEnv("S3_DOCUMENTS_BUCKET");
-    String modelId = requiredEnv("BEDROCK_MODEL_ID");
     int maxReceiveCount = Integer.parseInt(env("MAX_RECEIVE_COUNT", "5"));
 
     JsonNode secret = dbSecret(region);
@@ -117,9 +116,57 @@ public class ExtractionHandler implements RequestHandler<SQSEvent, Void> {
           }
         },
         new ContentPreparer(),
-        new BedrockExtractor(region, modelId),
+        extractor(region),
         new ExtractionOutputParser(),
         maxReceiveCount);
+  }
+
+  /**
+   * EXTRACTION_PROVIDER selects the model provider: "gemini" (pilot
+   * default, direct Gemini Flash API) or "bedrock" (kept for later).
+   */
+  private static Extractor extractor(String region) {
+    String provider = env("EXTRACTION_PROVIDER", "gemini").toLowerCase();
+    return switch (provider) {
+      case "gemini" -> new GeminiExtractor(
+          env("GEMINI_MODEL_ID", "gemini-3.8-flash"), geminiApiKey(region));
+      case "bedrock" -> new BedrockExtractor(region, requiredEnv("BEDROCK_MODEL_ID"));
+      default -> throw new IllegalStateException(
+          "Unknown EXTRACTION_PROVIDER: " + provider);
+    };
+  }
+
+  // The Gemini API key lives in Secrets Manager (placeholder created by
+  // Terraform; the real value is set out of band, never committed). The
+  // secret may be the raw key or JSON {"apiKey": "..."} / {"api_key": "..."}.
+  private static String geminiApiKey(String region) {
+    String fromEnv = System.getenv("GEMINI_API_KEY");
+    if (fromEnv != null && !fromEnv.isBlank()) {
+      return fromEnv.trim();
+    }
+    String secretArn = requiredEnv("GEMINI_API_KEY_SECRET_ARN");
+    try (SecretsManagerClient secrets = SecretsManagerClient.builder()
+        .region(Region.of(region)).build()) {
+      String secretString = secrets.getSecretValue(
+          GetSecretValueRequest.builder().secretId(secretArn).build()).secretString();
+      if (secretString == null || secretString.isBlank()
+          || secretString.contains("REPLACE_ME")) {
+        throw new IllegalStateException(
+            "Gemini API key secret is still the Terraform placeholder");
+      }
+      String trimmed = secretString.trim();
+      if (trimmed.startsWith("{")) {
+        JsonNode node = new ObjectMapper().readTree(trimmed);
+        JsonNode key = node.hasNonNull("apiKey") ? node.get("apiKey") : node.get("api_key");
+        if (key == null || key.asText().isBlank()) {
+          throw new IllegalStateException("Gemini API key secret JSON has no apiKey");
+        }
+        return key.asText().trim();
+      }
+      return trimmed;
+    } catch (IOException e) {
+      throw new IllegalStateException("Could not read Gemini API key secret", e);
+    }
   }
 
   // The RDS master secret is JSON: username/password/host/port/dbname

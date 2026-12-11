@@ -108,6 +108,18 @@ variable "bedrock_model_id" {
   default     = "global.anthropic.claude-sonnet-5-5"
 }
 
+variable "extraction_provider" {
+  description = "Model provider for extraction: gemini (pilot default) or bedrock."
+  type        = string
+  default     = "gemini"
+}
+
+variable "gemini_model_id" {
+  description = "Gemini Flash model id for extraction when extraction_provider = gemini."
+  type        = string
+  default     = "gemini-3.8-flash"
+}
+
 variable "billing_alarm_threshold_usd" {
   description = "Alarme de custo mensal em USD (plano técnico §2: $60/mês desde o dia um)."
   type        = number

@@ -55,6 +55,31 @@ resource "aws_iam_role_policy_attachment" "worker_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+# Gemini API key placeholder: Terraform creates the secret container only.
+# The real key is set out of band (console/CLI) and never committed; the
+# worker refuses to run while the value still contains REPLACE_ME.
+# Free-tier caveat: only synthetic/own test documents until the Google
+# project is on the paid tier (see docs/decisions.md).
+resource "aws_secretsmanager_secret" "gemini_api_key" {
+  count       = var.enable_worker ? 1 : 0
+  name        = "${var.project}-${var.environment}-gemini-api-key"
+  description = "Gemini API key for the extraction worker (value set out of band)."
+
+  tags = { Name = "${var.project}-${var.environment}-gemini-api-key" }
+}
+
+resource "aws_secretsmanager_secret_version" "gemini_api_key_placeholder" {
+  count     = var.enable_worker ? 1 : 0
+  secret_id = aws_secretsmanager_secret.gemini_api_key[0].id
+  secret_string = jsonencode({
+    apiKey = "REPLACE_ME"
+  })
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 locals {
   bedrock_profile_arn = "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.bedrock_model_id}"
 }
@@ -78,6 +103,12 @@ resource "aws_iam_role_policy" "worker_access" {
         Action   = ["secretsmanager:GetSecretValue"]
         Effect   = "Allow"
         Resource = [var.db_secret_arn]
+      },
+      {
+        Sid      = "SecretsLerChaveGemini"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Effect   = "Allow"
+        Resource = [aws_secretsmanager_secret.gemini_api_key[0].arn]
       },
       {
         # O event source SQS consome a fila com a role da função.
@@ -169,13 +200,16 @@ resource "aws_lambda_function" "worker" {
   # AWS_REGION is reserved and provided by the Lambda runtime.
   environment {
     variables = {
-      DB_HOST             = var.db_host
-      DB_PORT             = "5432"
-      DB_NAME             = var.db_name
-      DB_SECRET_ARN       = var.db_secret_arn
-      S3_DOCUMENTS_BUCKET = var.documents_bucket_name
-      BEDROCK_MODEL_ID    = var.bedrock_model_id
-      MAX_RECEIVE_COUNT   = "5"
+      DB_HOST                   = var.db_host
+      DB_PORT                   = "5432"
+      DB_NAME                   = var.db_name
+      DB_SECRET_ARN             = var.db_secret_arn
+      S3_DOCUMENTS_BUCKET       = var.documents_bucket_name
+      EXTRACTION_PROVIDER       = var.extraction_provider
+      GEMINI_MODEL_ID           = var.gemini_model_id
+      GEMINI_API_KEY_SECRET_ARN = aws_secretsmanager_secret.gemini_api_key[0].arn
+      BEDROCK_MODEL_ID          = var.bedrock_model_id
+      MAX_RECEIVE_COUNT         = "5"
     }
   }
 
