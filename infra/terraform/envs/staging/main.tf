@@ -34,6 +34,18 @@ variable "web_image" {
   default     = ""
 }
 
+variable "enable_single_host_pilot" {
+  description = "Stand up single-host pilot beside staging. Set via TF_VAR from the GitHub staging environment variable; default off."
+  type        = bool
+  default     = false
+}
+
+variable "pilot_cutover" {
+  description = "Cut CloudFront/worker/NAT over to the single host (docs/single-host-pilot.md). Default off."
+  type        = bool
+  default     = false
+}
+
 variable "origin_verify_secret" {
   description = "Shared secret CloudFront sends as X-Origin-Verify; ALB rejects requests without it. Empty disables (staging-safe until secret is set in the GitHub environment)."
   type        = string
@@ -44,11 +56,13 @@ variable "origin_verify_secret" {
 module "patient_journey" {
   source = "../.."
 
-  environment          = "staging"
-  alert_email          = var.alert_email
-  api_image            = var.api_image
-  origin_verify_secret = var.origin_verify_secret
-  web_image            = var.web_image
+  environment              = "staging"
+  enable_single_host_pilot = var.enable_single_host_pilot
+  pilot_cutover            = var.pilot_cutover
+  alert_email              = var.alert_email
+  api_image                = var.api_image
+  origin_verify_secret     = var.origin_verify_secret
+  web_image                = var.web_image
 
   # Staging pode rodar com proteção de exclusão desligada.
   db_deletion_protection = false

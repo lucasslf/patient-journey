@@ -10,6 +10,41 @@ module "vpc" {
   project     = var.project
   environment = var.environment
   vpc_cidr    = var.vpc_cidr
+
+  # Single-host cutover: private subnets NAT via the pilot host.
+  nat_network_interface_id = var.pilot_cutover ? module.single_host[0].primary_network_interface_id : ""
+}
+
+# Single-host pilot beside the current stack (default off). Instantiated
+# only when explicitly enabled; production must never enable it.
+module "single_host" {
+  count  = var.enable_single_host_pilot ? 1 : 0
+  source = "./modules/single-host"
+
+  project                  = var.project
+  environment              = var.environment
+  aws_region               = var.aws_region
+  vpc_id                   = module.vpc.vpc_id
+  vpc_cidr                 = var.vpc_cidr
+  public_subnet_id         = module.vpc.public_subnet_ids[0]
+  worker_security_group_id = module.vpc.worker_security_group_id
+  instance_type            = var.pilot_instance_type
+  ami_id                   = var.pilot_ami_id
+  db_name                  = var.db_name
+  db_username              = var.db_username
+  jwt_secret_arn           = module.ecs.jwt_secret_arn
+  documents_bucket_arn     = module.s3.documents_bucket_arn
+  documents_bucket_name    = module.s3.documents_bucket_name
+  pwa_bucket_arn           = module.s3.pwa_bucket_arn
+  pwa_bucket_name          = module.s3.pwa_bucket_id
+  extraction_queue_url     = module.sqs_lambda.queue_url
+  extraction_queue_arn     = module.sqs_lambda.queue_arn
+  api_ecr_repository_arn   = module.ecs.api_ecr_repository_arn
+  web_ecr_repository_arn   = module.ecs.web_ecr_repository_arn
+  api_ecr_repository_url   = module.ecs.api_ecr_repository_url
+  web_ecr_repository_url   = module.ecs.web_ecr_repository_url
+  auth_allowed_origins     = var.documents_cors_allowed_origins
+  origin_verify_secret     = var.origin_verify_secret
 }
 
 module "rds" {
@@ -74,16 +109,21 @@ module "sqs_lambda" {
   bedrock_model_id                      = var.bedrock_model_id
   documents_bucket_arn                  = module.s3.documents_bucket_arn
   documents_bucket_name                 = module.s3.documents_bucket_name
-  db_host                               = module.rds.address
-  db_name                               = var.db_name
-  db_secret_arn                         = module.rds.master_secret_arn
+  # Cutover: worker writes extraction results to host Postgres instead
+  # of RDS. Same secret JSON shape; host SG allows 5432 from worker SG.
+  db_host       = var.pilot_cutover ? module.single_host[0].private_ip : module.rds.address
+  db_name       = var.db_name
+  db_secret_arn = var.pilot_cutover ? module.single_host[0].db_secret_arn : module.rds.master_secret_arn
 }
 
 module "cloudfront" {
-  source                 = "./modules/cloudfront"
-  project                = var.project
-  environment            = var.environment
-  alb_dns_name           = module.ecs.alb_dns_name
+  source      = "./modules/cloudfront"
+  project     = var.project
+  environment = var.environment
+  # Cutover: origin becomes the single host (nginx mirrors ALB routing).
+  # Rollback is flipping pilot_cutover back; ALB/ECS stay up until the
+  # teardown slice.
+  alb_dns_name           = var.pilot_cutover ? module.single_host[0].public_dns : module.ecs.alb_dns_name
   origin_verify_secret   = var.origin_verify_secret
   pwa_bucket_id          = module.s3.pwa_bucket_id
   pwa_bucket_arn         = module.s3.pwa_bucket_arn

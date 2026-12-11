@@ -40,3 +40,11 @@ output "extraction_queue_url" {
 output "extraction_dlq_url" {
   value = module.patient_journey.extraction_dlq_url
 }
+
+output "pilot_instance_id" {
+  value = module.patient_journey.pilot_instance_id
+}
+
+output "pilot_public_dns" {
+  value = module.patient_journey.pilot_public_dns
+}

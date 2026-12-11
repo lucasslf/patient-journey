@@ -33,11 +33,11 @@ resource "aws_ecr_lifecycle_policy" "api" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "Manter as 10 imagens mais recentes"
+      description  = "Manter as 20 imagens mais recentes (amd64 ECS + arm64 single-host)"
       selection = {
         tagStatus   = "any"
         countType   = "imageCountMoreThan"
-        countNumber = 10
+        countNumber = 20
       }
       action = { type = "expire" }
     }]
@@ -50,11 +50,11 @@ resource "aws_ecr_lifecycle_policy" "web" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "Manter as 10 imagens mais recentes"
+      description  = "Manter as 20 imagens mais recentes (amd64 ECS + arm64 single-host)"
       selection = {
         tagStatus   = "any"
         countType   = "imageCountMoreThan"
-        countNumber = 10
+        countNumber = 20
       }
       action = { type = "expire" }
     }]

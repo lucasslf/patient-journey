@@ -35,3 +35,11 @@ output "jwt_secret_arn" {
   value     = aws_secretsmanager_secret.jwt.arn
   sensitive = true
 }
+
+output "api_ecr_repository_arn" {
+  value = aws_ecr_repository.api.arn
+}
+
+output "web_ecr_repository_arn" {
+  value = aws_ecr_repository.web.arn
+}
