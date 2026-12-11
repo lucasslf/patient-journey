@@ -8,7 +8,6 @@ export const patientRoutes = {
   library: "/pt-BR/biblioteca.html",
   upload: "/pt-BR/documentos/novo.html",
   timeline: "/pt-BR/timeline.html",
-  journey: "/pt-BR/jornada.html",
   event: "/pt-BR/eventos/novo.html",
   privacy: "/pt-BR/privacidade.html",
   documentDetail: (documentId: string) =>

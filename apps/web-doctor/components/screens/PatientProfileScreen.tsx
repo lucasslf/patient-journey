@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,6 +19,7 @@ import {
   EVENT_TYPE_LABELS,
   formatDate,
   formatDateTime,
+  groupJourneyItems,
   SEX_LABELS,
   STATUS_LABELS,
   TIMELINE_TYPE_OPTIONS,
@@ -57,6 +58,8 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   const [appliedSearch, setAppliedSearch] = useState<ProfileSearchFilters>(EMPTY_SEARCH);
   const [searchResult, setSearchResult] = useState<DoctorSearchResult | null>(null);
   const [timelineItems, setTimelineItems] = useState<TimelineItem[]>([]);
+  const [journeyItems, setJourneyItems] = useState<TimelineItem[]>([]);
+  const [journeyTotal, setJourneyTotal] = useState(0);
   const [timelineTotal, setTimelineTotal] = useState(0);
   const [timelinePage, setTimelinePage] = useState(0);
   const [timelineType, setTimelineType] = useState("");
@@ -137,6 +140,20 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     [patientId],
   );
 
+  const loadJourney = useCallback(async () => {
+    const collected: TimelineItem[] = [];
+    let total = 0;
+    for (let page = 0; page < 20; page += 1) {
+      const result = await doctorApi().patientTimeline(patientId, { page, size: 100 });
+      total = result.total;
+      collected.push(...result.items);
+      if (collected.length >= total || result.items.length === 0) break;
+    }
+    setJourneyItems(collected);
+    setJourneyTotal(total);
+    return collected;
+  }, [patientId]);
+
   const loadEvents = useCallback(async () => {
     const allEvents: ManualEvent[] = [];
     let page = 0;
@@ -174,6 +191,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
         ["profile", loadProfile()],
         ["search", loadSearch(EMPTY_SEARCH)],
         ["timeline", loadTimeline({ type: "", fromDate: "", toDate: "" }, 0, false)],
+        ["journey", loadJourney()],
         ["events", loadEvents()],
         ["alerts", loadAlerts()],
       ];
@@ -193,7 +211,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [loadAlerts, loadEvents, loadProfile, loadSearch, loadTimeline]);
+  }, [loadAlerts, loadEvents, loadJourney, loadProfile, loadSearch, loadTimeline]);
 
   async function handleProfileSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -291,6 +309,7 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
   }
 
   const eventById = new Map(events.map((event) => [event.id, event]));
+  const journeyGroups = useMemo(() => groupJourneyItems(journeyItems), [journeyItems]);
 
   return (
     <ProtectedDoctor>
@@ -677,6 +696,62 @@ export function PatientProfileScreen({ patientId }: { patientId: string }) {
               </p>
             ) : (
               <LoadingNotice label="Carregando documentos…" />
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="journey-title">
+            <h2 id="journey-title">Jornada visual</h2>
+            <p className="muted">
+              Registros agrupados em investigação, diagnóstico, estadiamento,
+              tratamento e seguimento. Os blocos agrupam pelo tipo de evento ou
+              categoria do documento; eles organizam a jornada e não indicam
+              uma conclusão médica.
+            </p>
+            {sectionErrors.journey ? (
+              <p className="notice notice-error" role="alert">
+                Não foi possível carregar a jornada deste paciente.
+              </p>
+            ) : journeyTotal === 0 ? (
+              <p className="muted">Nenhum registro na jornada ainda.</p>
+            ) : (
+              <>
+                {journeyItems.length < journeyTotal ? (
+                  <p className="notice">
+                    Mostrando {journeyItems.length} de {journeyTotal} registros.
+                    Use a linha do tempo para ver todos.
+                  </p>
+                ) : null}
+                <div className="journey-grid">
+                  {journeyGroups.map((group) => (
+                    <section className="journey-phase" key={group.value}>
+                      <h3>{group.label}</h3>
+                      <p className="muted">{group.description}</p>
+                      <p className="journey-count">{group.items.length} registro(s)</p>
+                      {group.items.length === 0 ? (
+                        <p className="muted">Nenhum registro neste bloco ainda.</p>
+                      ) : (
+                        <ul className="journey-items">
+                          {group.items.map((item) => (
+                            <li key={`${item.origin}-${item.id}`}>
+                              <time dateTime={item.date}>{formatDate(item.date)}</time>
+                              {item.documentId ? (
+                                <Link href={doctorRoutes.document(item.documentId)}>
+                                  {timelineItemTitle(item)}
+                                </Link>
+                              ) : (
+                                <span>{timelineItemTitle(item)}</span>
+                              )}
+                              <span className="muted small">
+                                {timelineItemTypeLabel(item)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              </>
             )}
           </section>
 

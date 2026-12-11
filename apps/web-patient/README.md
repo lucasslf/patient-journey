@@ -22,7 +22,7 @@ Implementado contra a API real:
   dos dados objetivos e laboratoriais (validação leve)
 
 Ainda não implementado (Fase 2, sem dados falsos): linha do tempo
-(`/pt-BR/timeline.html`), mapa da jornada (`/pt-BR/jornada.html`) e
+(`/pt-BR/timeline.html`) e
 eventos manuais (`/pt-BR/eventos/novo.html`).
 
 Sessão: access token só em memória; refresh token rotativo em

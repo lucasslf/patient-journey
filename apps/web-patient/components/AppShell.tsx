@@ -40,7 +40,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <a href={patientRoutes.library} aria-current={pathname.startsWith(patientRoutes.library) ? "page" : undefined}>{t("biblioteca")}</a>
           <a href={patientRoutes.upload} aria-current={pathname.startsWith(patientRoutes.upload) ? "page" : undefined}>{t("adicionarDocumento")}</a>
           <a href={patientRoutes.timeline} aria-current={pathname.startsWith(patientRoutes.timeline) ? "page" : undefined}>{t("linhaDoTempo")}</a>
-          <a href={patientRoutes.journey} aria-current={pathname.startsWith(patientRoutes.journey) ? "page" : undefined}>{t("jornada")}</a>
           <a href={patientRoutes.privacy} aria-current={pathname.startsWith(patientRoutes.privacy) ? "page" : undefined}>{t("privacidade")}</a>
         </nav>
       ) : null}
