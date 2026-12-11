@@ -4,7 +4,7 @@
 # usable. Never touches the live database. Run before cutover and then
 # monthly; record date/duration/result in docs/single-host-pilot.md log.
 #
-# Usage: restore-drill.sh [s3-key]   (default: newest daily/*)
+# Usage: restore-drill.sh [s3-key]   (default: newest daily/*.dump)
 set -euo pipefail
 cd /opt/pj
 # shellcheck disable=SC1091
@@ -12,8 +12,11 @@ set -a; . ./.env; set +a
 
 key="${1:-}"
 if [ -z "$key" ]; then
+  # Filter to *.dump: each backup also uploads a .sha256 manifest, which
+  # can be the newest daily/* object and is not restorable.
   key="$(aws s3api list-objects-v2 --bucket "$BACKUP_BUCKET" \
-    --prefix daily/ --query 'sort_by(Contents,&LastModified)[-1].Key' \
+    --prefix daily/ \
+    --query 'sort_by(Contents[?ends_with(Key, `.dump`)],&LastModified)[-1].Key' \
     --output text)"
 fi
 [ -n "$key" ] && [ "$key" != "None" ] || { echo "no daily backup found" >&2; exit 1; }
