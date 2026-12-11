@@ -54,6 +54,21 @@ EXPECTED = {
         {"ec2:DescribeManagedPrefixLists", "ec2:GetManagedPrefixListEntries"},
         {"*"},  # Describe* has no resource-level permission
     ),
+    "SingleHostPilot": (
+        {
+            "kms:*",
+            "dlm:*",
+            "ssm:*",
+            "iam:CreateInstanceProfile",
+            "iam:DeleteInstanceProfile",
+            "iam:GetInstanceProfile",
+            "iam:AddRoleToInstanceProfile",
+            "iam:RemoveRoleFromInstanceProfile",
+            "iam:TagInstanceProfile",
+            "iam:UntagInstanceProfile",
+        },
+        {"*"},  # mirrors live deploy-role statement for single-host pilot
+    ),
 }
 
 

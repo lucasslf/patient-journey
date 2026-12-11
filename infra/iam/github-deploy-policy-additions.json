@@ -60,6 +60,23 @@
             "Effect": "Allow",
             "Resource": "arn:aws:logs:sa-east-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/oncotimeline-*",
             "Sid": "LambdaLogGroups"
+        },
+        {
+            "Action": [
+                "kms:*",
+                "dlm:*",
+                "ssm:*",
+                "iam:CreateInstanceProfile",
+                "iam:DeleteInstanceProfile",
+                "iam:GetInstanceProfile",
+                "iam:AddRoleToInstanceProfile",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:TagInstanceProfile",
+                "iam:UntagInstanceProfile"
+            ],
+            "Effect": "Allow",
+            "Resource": "*",
+            "Sid": "SingleHostPilot"
         }
     ],
     "Version": "2012-10-17"
