@@ -60,6 +60,7 @@ EXPECTED = {
             "dlm:*",
             "ssm:*",
             "logs:*",
+            "ec2:*",
             "iam:CreateInstanceProfile",
             "iam:DeleteInstanceProfile",
             "iam:GetInstanceProfile",

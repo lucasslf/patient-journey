@@ -11,15 +11,15 @@ COPY document-core/pom.xml document-core/
 COPY api/pom.xml api/
 COPY worker/pom.xml worker/
 COPY document-core/src document-core/src
-# Instala o POM pai e o módulo compartilhado no repo local do builder; sem
-# isso, a resolução de dependências da API procuraria o document-core (e o
-# POM pai dele) no Central.
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp install -DskipTests -N
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp install -DskipTests -pl document-core
+# -am (also-make) builds the parent POM and document-core in the same
+# reactor, so resolution never depends on artifacts installed into the
+# cache-mounted /root/.m2 by an earlier layer: BuildKit layer cache can be
+# restored without the cache mount, which previously left document-core
+# missing locally and Maven looked for it in Central.
 # Baixa as dependências da API antes do código (cache de camadas).
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp dependency:go-offline -pl api
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp dependency:go-offline -pl api -am
 COPY api/src api/src
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests -pl api
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests -pl api -am
 
 FROM eclipse-temurin:21-jre@sha256:deee19a121792ea973a52def16ed7c845f981a594df0d6a2720023b0d1ea256b AS runner
 WORKDIR /app
