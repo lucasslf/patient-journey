@@ -62,10 +62,17 @@ repository-level so job `if:` can read them) drive everything:
 
 Before step 1, confirm the staging deploy role can create EC2/EIP/EBS/
 KMS/S3/DLM/IAM resources (the codified additions in `infra/iam/` do not
-cover these; check the role's managed policy live). Also pin
-`pilot_ami_id` after first apply (output/host details) so AMI releases
-never replace the host — Terraform already ignores ami/user_data drift,
-the pin is belt-and-braces for a future deliberate rebuild.
+cover these; check the role's managed policy live).
+
+AMI: standard AL2023 only (`al2023-ami-2023.*-kernel-*-arm64`), never
+minimal — minimal images ship without the SSM agent, and deploys reach
+the host only via SSM (bootstrap also installs/enables
+`amazon-ssm-agent` explicitly). An AMI change replaces the host
+(user_data drift is ignored, ami is not); replacement is safe because
+Postgres data is on the separate `prevent_destroy` EBS volume, which
+reattaches in the same AZ, and the EIP re-associates. Pin
+`pilot_ami_id` after the host is verified if AMI releases should not
+replace it on a later apply.
 
 ## DB migration (RDS → host Postgres)
 

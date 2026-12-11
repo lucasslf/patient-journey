@@ -5,6 +5,14 @@
 set -euxo pipefail
 exec > /var/log/pj-bootstrap.log 2>&1
 
+# SSM agent first: deploys reach this host only via SSM Run Command
+# (no SSH). Standard AL2023 ships the agent, minimal images do not;
+# install explicitly so registration never depends on the AMI flavor,
+# and start it before the rest of bootstrap so the host is reachable
+# even if a later step fails.
+dnf install -y amazon-ssm-agent
+systemctl enable --now amazon-ssm-agent
+
 dnf install -y docker awscli-2 openssl python3
 systemctl enable --now docker
 if ! docker compose version > /dev/null 2>&1; then
