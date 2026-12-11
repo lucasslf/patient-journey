@@ -32,7 +32,7 @@ variable "instance_type" {
 }
 
 variable "ami_id" {
-  description = "Pin after first apply so a new AL2023 AMI release never replaces the pilot host. Empty = latest AL2023 arm64 at apply time."
+  description = "Optional pin (standard AL2023 arm64 only, never minimal: no SSM agent). Empty = latest standard AL2023 arm64; an AMI change replaces the host, data volume reattaches."
   type        = string
   default     = ""
 }
