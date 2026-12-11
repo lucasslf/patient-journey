@@ -1,7 +1,8 @@
 # VPC sa-east-1: 2 AZs, subnets públicas (ALB, NAT) e privadas (ECS, RDS, Lambda).
-# Piloto: 1 NAT Gateway (custo ~$32/mês em sa-east-1). Trade-off registrado:
-# se a AZ do NAT cair, as tasks privadas perdem saída para a internet.
-# Pós-piloto: 1 NAT por AZ. Ver docs/decisions.md.
+# Piloto: 1 NAT Gateway (~$68/mês em sa-east-1 a $0.093/hora; o comentário
+# antigo de ~$32 estava errado). No cutover do single-host, a rota privada
+# passa a apontar para o host (NAT próprio) e o NAT Gateway é removido na
+# fatia de teardown. Ver docs/single-host-pilot.md.
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -74,9 +75,23 @@ resource "aws_route_table" "public" {
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.main.id
+  # Default: NAT gateway. Single-host cutover: route via the pilot host
+  # ENI (host runs ip_forward + MASQUERADE) so the NAT gateway can be
+  # deleted in the teardown slice without stranding the Lambda worker.
+  dynamic "route" {
+    for_each = var.nat_network_interface_id == "" ? [1] : []
+    content {
+      cidr_block     = "0.0.0.0/0"
+      nat_gateway_id = aws_nat_gateway.main.id
+    }
+  }
+
+  dynamic "route" {
+    for_each = var.nat_network_interface_id != "" ? [1] : []
+    content {
+      cidr_block           = "0.0.0.0/0"
+      network_interface_id = var.nat_network_interface_id
+    }
   }
 
   tags = { Name = "${var.project}-${var.environment}-private-rt" }

@@ -1,0 +1,102 @@
+# Patient Journey single-host pilot. Rendered onto the host by bootstrap;
+# image tags and secrets live in /opt/pj/.env (root-only, never in git).
+# Postgres data is on the separate EBS volume mounted at /var/lib/pj-postgres.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    # TLS with the host-generated self-signed cert (sslmode=require on the
+    # worker/API side). Published only on the host private IP so the
+    # extraction Lambda can reach it; the security group allows 5432 only
+    # from the worker SG. Never publish on 0.0.0.0.
+    command: >
+      postgres -c ssl=on
+      -c ssl_cert_file=/etc/pj-tls/server.crt
+      -c ssl_key_file=/etc/pj-tls/server.key
+      -c password_encryption=scram-sha-256
+    ports:
+      - "${HOST_PRIVATE_IP}:5432:5432"
+    volumes:
+      - /var/lib/pj-postgres:/var/lib/postgresql/data
+      - /opt/pj/tls:/etc/pj-tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 768m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${LOG_GROUP}
+        awslogs-stream: db
+
+  api:
+    image: ${API_IMAGE}
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      # Same docker network on one host; TLS is for the Lambda path.
+      DB_SSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET}
+      PUBLIC_URL: ${PUBLIC_URL}
+      S3_DOCUMENTS_BUCKET: ${S3_DOCUMENTS_BUCKET}
+      SQS_EXTRACTION_QUEUE_URL: ${SQS_EXTRACTION_QUEUE_URL}
+      AWS_REGION: ${AWS_REGION}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70.0"
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS}
+      AUTH_TRUST_VIEWER_ADDRESS_HEADER: "true"
+      PORT: "8080"
+    mem_limit: 1280m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${LOG_GROUP}
+        awslogs-stream: api
+
+  web:
+    image: ${WEB_IMAGE}
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: /api
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    mem_limit: 640m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${LOG_GROUP}
+        awslogs-stream: web
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - /opt/pj/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /opt/pj/pwa:/usr/share/nginx/html:ro
+    mem_limit: 128m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${LOG_GROUP}
+        awslogs-stream: proxy

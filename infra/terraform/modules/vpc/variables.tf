@@ -22,3 +22,9 @@ variable "web_port" {
   type        = number
   default     = 3000
 }
+
+variable "nat_network_interface_id" {
+  description = "When set (single-host pilot cutover), private subnets route 0.0.0.0/0 via this ENI (host NAT) instead of the NAT gateway. Empty = NAT gateway (current behavior). The NAT gateway resource is kept until the teardown slice deletes it."
+  type        = string
+  default     = ""
+}

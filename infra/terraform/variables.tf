@@ -152,3 +152,32 @@ variable "origin_verify_secret" {
   default     = ""
   sensitive   = true
 }
+
+variable "enable_single_host_pilot" {
+  description = "Stand up the single-host pilot (EC2 + host Postgres) beside the current stack. Default false: merging changes nothing until explicitly enabled (staging only; production must stay false)."
+  type        = bool
+  default     = false
+}
+
+variable "pilot_cutover" {
+  description = "Cut traffic over to the single host: CloudFront origin, extraction worker DB, and private-subnet NAT route. Requires enable_single_host_pilot and a completed DB migration (docs/single-host-pilot.md). Rollback = set false and re-apply."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.pilot_cutover || var.enable_single_host_pilot
+    error_message = "pilot_cutover requires enable_single_host_pilot = true."
+  }
+}
+
+variable "pilot_instance_type" {
+  description = "Single-host pilot instance type (arm64)."
+  type        = string
+  default     = "t4g.medium"
+}
+
+variable "pilot_ami_id" {
+  description = "Pin the pilot host AMI after first apply. Empty = latest AL2023 arm64."
+  type        = string
+  default     = ""
+}
