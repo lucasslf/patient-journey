@@ -102,6 +102,41 @@ jobs:
           path: apps/web-patient/out
           if-no-files-found: error
 
+
+  # Single-host pilot is arm64 (t4g). Native ARM runners build the same
+  # Dockerfiles; ECS keeps using the amd64 images above until teardown.
+  build-api-image-arm64:
+    name: build imagem api arm64 (sem credenciais)
+    if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: build da imagem da API (arm64)
+        working-directory: apps
+        run: docker build -f api/Dockerfile -t oncotimeline-api:${{ github.sha }}-arm64 .
+      - run: docker save oncotimeline-api:${{ github.sha }}-arm64 -o /tmp/api-image-arm64.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-image-arm64
+          path: /tmp/api-image-arm64.tar
+          if-no-files-found: error
+
+  build-web-image-arm64:
+    name: build imagem web arm64 (sem credenciais)
+    if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: build da imagem da web do médico (arm64)
+        working-directory: apps/web-doctor
+        run: docker build -t oncotimeline-web-doctor:${{ github.sha }}-arm64 .
+      - run: docker save oncotimeline-web-doctor:${{ github.sha }}-arm64 -o /tmp/web-image-arm64.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-image-arm64
+          path: /tmp/web-image-arm64.tar
+          if-no-files-found: error
+
   # ------------------------------------------------------------------
   # Staging: credenciais só aqui em diante, sem nenhum build.
   # ------------------------------------------------------------------
@@ -165,6 +200,11 @@ jobs:
       - run: terraform init -input=false
       - name: terraform plan (artefato revisável)
         env:
+          # Single-host pilot gates (GitHub REPOSITORY variables, so job-level
+          # `if:` can read them;
+          # unset = off, current staging behavior unchanged).
+          TF_VAR_enable_single_host_pilot: ${{ vars.ENABLE_SINGLE_HOST_PILOT || 'false' }}
+          TF_VAR_pilot_cutover: ${{ vars.PILOT_CUTOVER || 'false' }}
           TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
         run: |
           terraform plan -input=false -out=tfplan.binary \
@@ -183,11 +223,13 @@ jobs:
           echo "web_ecr=$(terraform output -raw web_ecr_repository_url)" >> "$GITHUB_OUTPUT"
           echo "pwa_bucket=$(terraform output -raw pwa_bucket_name)" >> "$GITHUB_OUTPUT"
           echo "cf_domain=$(terraform output -raw cloudfront_domain_name)" >> "$GITHUB_OUTPUT"
+          echo "pilot_instance_id=$(terraform output -raw pilot_instance_id)" >> "$GITHUB_OUTPUT"
     outputs:
       api_ecr: ${{ steps.outputs.outputs.api_ecr }}
       web_ecr: ${{ steps.outputs.outputs.web_ecr }}
       pwa_bucket: ${{ steps.outputs.outputs.pwa_bucket }}
       cf_domain: ${{ steps.outputs.outputs.cf_domain }}
+      pilot_instance_id: ${{ steps.outputs.outputs.pilot_instance_id }}
 
   deploy-api-staging:
     name: api (staging)
@@ -303,6 +345,10 @@ jobs:
         env:
           API_ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
           WEB_ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+          # Must match terraform-staging: applying without these would
+          # plan the pilot host for destruction.
+          TF_VAR_enable_single_host_pilot: ${{ vars.ENABLE_SINGLE_HOST_PILOT || 'false' }}
+          TF_VAR_pilot_cutover: ${{ vars.PILOT_CUTOVER || 'false' }}
           TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
         run: |
           terraform init -input=false
@@ -344,6 +390,127 @@ jobs:
             sleep 10
           done
           echo "API de staging não respondeu /api/health em 8 min"
+          exit 1
+
+
+  # ------------------------------------------------------------------
+  # Single-host pilot (arm64 images + SSM deploy). The host deploy job
+  # only runs when the repository variable enables the pilot;
+  # image pushes are harmless ECR tags either way.
+  # ------------------------------------------------------------------
+
+  deploy-api-arm64-staging:
+    name: api arm64 (staging)
+    if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
+    needs: [terraform-staging, build-api-image-arm64]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: api-image-arm64
+          path: /tmp
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+      - name: push da imagem arm64 da API
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
+        run: |
+          docker load -i /tmp/api-image-arm64.tar
+          docker tag oncotimeline-api:${{ github.sha }}-arm64 "$ECR:${{ github.sha }}-arm64"
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }}-arm64 >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }}-arm64 já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}-arm64"
+          fi
+
+  deploy-web-arm64-staging:
+    name: web arm64 (staging)
+    if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
+    needs: [terraform-staging, build-web-image-arm64]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-image-arm64
+          path: /tmp
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+      - name: push da imagem arm64 da web do médico
+        env:
+          ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
+        run: |
+          docker load -i /tmp/web-image-arm64.tar
+          docker tag oncotimeline-web-doctor:${{ github.sha }}-arm64 "$ECR:${{ github.sha }}-arm64"
+          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }}-arm64 >/dev/null 2>&1; then
+            echo "imagem ${{ github.sha }}-arm64 já existe no ECR (tag imutável)"
+          else
+            docker push "$ECR:${{ github.sha }}-arm64"
+          fi
+
+  deploy-pilot-host:
+    name: deploy (single-host pilot)
+    if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
+    needs: [terraform-staging, deploy-api-arm64-staging, deploy-web-arm64-staging, deploy-staging]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: deploy no host via SSM (sem SSH)
+        env:
+          INSTANCE_ID: ${{ needs.terraform-staging.outputs.pilot_instance_id }}
+        run: |
+          test -n "$INSTANCE_ID"
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "patient-journey pilot deploy ${{ github.sha }}" \
+            --parameters commands="/opt/pj/deploy.sh ${{ github.sha }}" \
+            --query Command.CommandId --output text)
+          echo "SSM command $CMD_ID"
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" \
+              --instance-id "$INSTANCE_ID" --query Status --output text)
+            echo "status=$STATUS"
+            case "$STATUS" in
+              Success) exit 0 ;;
+              Failed|Cancelled|TimedOut)
+                aws ssm get-command-invocation --command-id "$CMD_ID" \
+                  --instance-id "$INSTANCE_ID" \
+                  --query '[StandardOutputContent,StandardErrorContent]' --output text
+                exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "SSM deploy não terminou em 15 min"
           exit 1
 
   # ------------------------------------------------------------------

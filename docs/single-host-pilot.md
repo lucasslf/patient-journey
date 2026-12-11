@@ -1,0 +1,147 @@
+# Single-host pilot — cutover, rollback, teardown
+
+Decision (user, 2026-12-11): pilot runs on one EC2 host in sa-east-1
+with Postgres on the host — not RDS, not Aurora. Ideal (ECS/ALB/RDS/NAT)
+infrastructure returns only at production launch, after a fresh
+affordability reanalysis. Production stays undeployed/gated throughout.
+
+## What runs where
+
+| Piece | Single-host pilot |
+|---|---|
+| API + doctor web | arm64 containers on the host (same Dockerfiles, `<sha>-arm64` ECR tags) |
+| Patient PWA | static export synced to the host nginx; CloudFront default behavior still serves it from S3 (same content) |
+| Postgres 16 | container on the host, data on a separate encrypted EBS volume, TLS on, published only on the host private IP; SG allows 5432 only from the extraction worker SG |
+| Documents / reports | existing S3 buckets (unchanged) |
+| Extraction | existing SQS + Lambda worker (unchanged); after cutover it writes to host Postgres and egresses via the host as NAT |
+| Entry point | existing CloudFront distribution; origin switches ALB → host nginx at cutover |
+| Secrets | Secrets Manager (existing JWT secret reused; new host DB secret, same JSON shape as RDS master) fetched to root-only `/opt/pj/.env` |
+| Access to host | SSM only. No SSH, no key pair. SG ingress: 80 from CloudFront prefix list only, 5432 from worker SG only |
+
+Accepted pilot trade-offs: single-host availability; host doubles as NAT
+for the private subnets; OS patching is ours; DB backups are 6-hourly
+`pg_dump` (RPO ≤ 6h, **no PITR** — a real regression vs RDS, accepted
+for pilot cost); origin CloudFront → host is HTTP inside AWS until a
+domain/ACM exists (same as today's ALB origin), mitigated by the
+CloudFront prefix-list SG + optional `X-Origin-Verify` header check in
+nginx when `ORIGIN_VERIFY_SECRET` is set.
+
+## Cost estimate (sa-east-1, USD/month)
+
+| Item | Estimate |
+|---|---:|
+| EC2 t4g.medium on-demand ($0.0536/h) | ~39 |
+| EBS gp3 root 20 GB + data 20 GB | ~4 |
+| EIP / public IPv4 | ~4 |
+| S3 (documents, PWA, backups) + KMS | ~1–2 |
+| CloudFront, SQS, Lambda, Secrets Manager, ECR, logs | ~2 |
+| Bedrock extraction @ 250 exams | ~7 |
+| **Total** | **~55–58** |
+
+Versus ~165 today. A 1-year Savings Plan would cut the instance line by
+roughly a third; decide after the pilot proves out. Deleted at teardown:
+NAT gateway (~68), ALB (~25), ECS Fargate (~30), RDS (~29), extra IPv4.
+
+## Gates (nothing happens on merge)
+
+Merging this PR changes no live infrastructure. Two **repository**
+variables (Settings → Secrets and variables → Actions → Variables;
+repository-level so job `if:` can read them) drive everything:
+
+1. `ENABLE_SINGLE_HOST_PILOT=true` — next staging deploy stands the host
+   up **beside** current staging (new EC2/EBS/EIP/SG/IAM/backup bucket/
+   KMS/secret/log group/DLM). CloudFront, worker and routes unchanged.
+   The same deploy builds/pushes arm64 images and SSM-deploys them to
+   the host. Verify on the host via SSM: `docker compose ps`,
+   `curl 127.0.0.1/api/health`, doctor login against the host DB
+   (empty schema until migration), `/opt/pj/backup.sh`,
+   `/opt/pj/restore-drill.sh`.
+2. `PILOT_CUTOVER=true` — only after the DB migration below. One apply
+   switches CloudFront origin → host, worker DB → host Postgres, and
+   the private route table → host NAT.
+
+Before step 1, confirm the staging deploy role can create EC2/EIP/EBS/
+KMS/S3/DLM/IAM resources (the codified additions in `infra/iam/` do not
+cover these; check the role's managed policy live). Also pin
+`pilot_ami_id` after first apply (output/host details) so AMI releases
+never replace the host — Terraform already ignores ami/user_data drift,
+the pin is belt-and-braces for a future deliberate rebuild.
+
+## DB migration (RDS → host Postgres)
+
+Freeze window, minutes at pilot size:
+
+1. Announce/choose a quiet window. Pause extraction: disable the SQS
+   event source mapping (or accept queued messages replaying after
+   cutover — they are idempotent by document_id, but the worker DB
+   switch must not split writes; pausing is cleaner).
+2. Snapshot RDS manually; confirm it completes. This is the pre-cutover
+   restore point.
+3. Dump: from a host/operator session with VPC access,
+   `pg_dump -Fc` the RDS database (credentials from Secrets Manager,
+   never pasted into chat/tickets).
+4. Restore into host Postgres (`pg_restore --no-owner`), then verify:
+   Flyway history, aggregate counts (users/doctors/patients/documents),
+   last `audit_log` timestamp. Counts only in logs — no clinical content.
+5. Run `/opt/pj/backup.sh` + `/opt/pj/restore-drill.sh` on the migrated
+   data. Do not cut over on an unproven backup.
+6. Set `PILOT_CUTOVER=true`, run the staging deploy, re-enable the SQS
+   event source mapping.
+7. Verify through CloudFront: `/api/health`, doctor login (demo +
+   Emilia Carol + Lais accounts), patient timeline, document
+   view/download, invite flow, one extraction upload end to end.
+8. Soak with the old stack still running (hours; it burns ~$5.50/day).
+
+Writes after cutover land only on the host DB. Rollback after writes
+have happened means re-migrating host → RDS first, or accepting loss of
+post-cutover writes — decide explicitly, never silently.
+
+## Rollback
+
+Before teardown: set `PILOT_CUTOVER=false`, re-run staging deploy.
+CloudFront origin, worker DB and NAT route return to ALB/RDS/NAT
+gateway in one apply. (Mind the post-cutover-writes note above.)
+`ENABLE_SINGLE_HOST_PILOT=false` additionally plans the host stack for
+destruction — the Postgres EBS volume has `prevent_destroy`, so that
+apply fails until a human deliberately removes the guard. That is
+intentional.
+
+## Teardown (separate PR, after soak)
+
+Only after the soak passes, in its own reviewed change:
+
+1. Remove ECS services/cluster, ALB, NAT gateway + its EIP, RDS instance
+   (final snapshot kept; automated backups retained per M20 setting).
+2. Keep: VPC/subnets/route tables, S3 buckets, SQS/Lambda, CloudFront,
+   Secrets Manager, ECR, host stack.
+3. Alarms module references ECS/ALB/RDS — rework to host alarms
+   (EC2 status check, CPU, disk, backup-timer failure) in the same PR.
+4. Confirm Cost Explorer run rate drops to the ~55–58 estimate and set
+   AWS Budget alerts if still missing.
+
+## Backups and restore drill
+
+- `pj-backup.timer` runs `backup.sh` every 6h: `pg_dump -Fc`, verified
+  with `pg_restore --list`, SHA-256 manifest, uploaded SSE-KMS with the
+  pilot CMK to `intraday/` (3-day lifecycle) and once daily to `daily/`
+  (35-day lifecycle + Object Lock governance 35 days). Bucket policy
+  denies non-KMS uploads and non-TLS access.
+- DLM snapshots the Postgres EBS volume daily, retain 7
+  (crash-consistent second layer).
+- `restore-drill.sh` downloads the newest daily backup, verifies the
+  checksum, restores into a scratch database, checks Flyway/users
+  counts, drops the scratch DB. Run before cutover and monthly after;
+  log date/duration/result below. A backup that has never restored is
+  a hope, not a backup.
+- Real restore: freeze writes, restore the chosen dump into a fresh
+  database/volume, verify counts/audit tail, point the stack at it,
+  reconcile S3 documents vs DB rows (see docs/backup-restore.md order).
+  LGPD purge note: purged patient data remains in backups until they
+  expire (≤35 days in the backup bucket — Object Lock default retention applies to intraday objects too, lifecycle expiry only bites after lock expiry — and ≤7 days in EBS snapshots) — the
+  same caveat class as RDS snapshots; record it in the privacy docs.
+
+### Restore drill log
+
+| Date | Backup key | Duration | Result | By |
+|---|---|---|---|---|
+| _pending first run_ | | | | |

@@ -59,3 +59,18 @@ output "extraction_dlq_url" {
   description = "Dead-letter queue da extração."
   value       = module.sqs_lambda.dlq_url
 }
+
+output "pilot_instance_id" {
+  description = "Single-host pilot instance id (empty when disabled; deploy workflow SSM target)."
+  value       = var.enable_single_host_pilot ? module.single_host[0].instance_id : ""
+}
+
+output "pilot_public_dns" {
+  description = "Single-host pilot public DNS (empty when disabled)."
+  value       = var.enable_single_host_pilot ? module.single_host[0].public_dns : ""
+}
+
+output "pilot_backup_bucket_name" {
+  description = "Pilot Postgres backup bucket (empty when disabled)."
+  value       = var.enable_single_host_pilot ? module.single_host[0].backup_bucket_name : ""
+}
