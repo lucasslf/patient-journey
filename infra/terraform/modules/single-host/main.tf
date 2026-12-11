@@ -39,6 +39,15 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
+# The data volume's AZ comes from the subnet, never from the instance:
+# deriving it from aws_instance.host makes it "known after apply" when
+# the host is replaced (AMI change), and availability_zone is ForceNew
+# on aws_ebs_volume, so the plan would replace the prevent_destroy
+# Postgres volume and fail. Subnet AZ is stable across replacements.
+data "aws_subnet" "host" {
+  id = var.public_subnet_id
+}
+
 locals {
   name = "${var.project}-${var.environment}-pilot"
 }
@@ -442,7 +451,7 @@ resource "aws_instance" "host" {
 }
 
 resource "aws_ebs_volume" "data" {
-  availability_zone = aws_instance.host.availability_zone
+  availability_zone = data.aws_subnet.host.availability_zone
   size              = var.data_volume_size_gb
   type              = "gp3"
   encrypted         = true
