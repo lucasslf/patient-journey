@@ -139,6 +139,10 @@ jobs:
 
   # ------------------------------------------------------------------
   # Staging: credenciais só aqui em diante, sem nenhum build.
+  # Concurrency groups are unique per job: GitHub keeps only one
+  # running + one pending job per group and cancels extra pending
+  # jobs, so a shared group made parallel jobs cancel each other.
+  # Per-job groups still serialize the same job across runs.
   # ------------------------------------------------------------------
 
   terraform-staging:
@@ -147,7 +151,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-terraform-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -237,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-api-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -277,7 +281,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-web-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -318,7 +322,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -406,7 +410,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-api-arm64-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -440,7 +444,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-web-arm64-staging
       cancel-in-progress: false
     permissions:
       contents: read
@@ -474,7 +478,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: deploy-staging
+      group: deploy-staging-deploy-pilot-host
       cancel-in-progress: false
     permissions:
       contents: read
@@ -523,7 +527,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     concurrency:
-      group: deploy-production
+      group: deploy-production-terraform-production
       cancel-in-progress: false
     permissions:
       contents: read
@@ -597,7 +601,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     concurrency:
-      group: deploy-production
+      group: deploy-production-deploy-api-production
       cancel-in-progress: false
     permissions:
       contents: read
@@ -637,7 +641,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     concurrency:
-      group: deploy-production
+      group: deploy-production-deploy-web-production
       cancel-in-progress: false
     permissions:
       contents: read
@@ -678,7 +682,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     concurrency:
-      group: deploy-production
+      group: deploy-production-deploy-production
       cancel-in-progress: false
     permissions:
       contents: read
