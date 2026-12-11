@@ -40,13 +40,6 @@ export type ManualEventType =
   | "hospital_discharge"
   | "transfusion"
   | "procedure";
-export type JourneyPhase =
-  | "investigation"
-  | "diagnosis"
-  | "staging"
-  | "local_treatment"
-  | "systemic_treatment"
-  | "follow_up";
 
 export interface SessionUser {
   id: string;
@@ -197,7 +190,6 @@ export interface TimelineItem {
   documentId: string | null;
   documentCategory: DocumentCategory | null;
   documentStatus: DocumentStatus | null;
-  journeyPhase: JourneyPhase | null;
   createdAt: string;
 }
 

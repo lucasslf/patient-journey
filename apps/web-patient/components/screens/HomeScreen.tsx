@@ -109,9 +109,6 @@ export function HomeScreen() {
           <a className="button" href={patientRoutes.timeline}>
             {t("verLinhaDoTempo")}
           </a>
-          <a className="button" href={patientRoutes.journey}>
-            {t("verJornada")}
-          </a>
           <a className="button" href={patientRoutes.library}>
             {t("verBiblioteca")}
           </a>

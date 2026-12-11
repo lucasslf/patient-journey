@@ -1,6 +1,5 @@
 import type {
   DocumentCategory,
-  JourneyPhase,
   ManualEventType,
   TimelineItem,
 } from "./api.ts";
@@ -25,43 +24,6 @@ export const EVENT_TYPE_LABELS: Record<ManualEventType, string> = {
   transfusion: "Transfusão",
   procedure: "Procedimento",
 };
-
-export const JOURNEY_PHASES: Array<{
-  value: JourneyPhase;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "investigation",
-    label: "Investigação",
-    description: "Exames laboratoriais registrados.",
-  },
-  {
-    value: "diagnosis",
-    label: "Diagnóstico",
-    description: "Biópsias e documentos de anatomopatológico, imuno-histoquímica ou teste molecular.",
-  },
-  {
-    value: "staging",
-    label: "Estadiamento",
-    description: "Exames e documentos de imagem registrados.",
-  },
-  {
-    value: "local_treatment",
-    label: "Tratamento local",
-    description: "Cirurgias e radioterapias registradas.",
-  },
-  {
-    value: "systemic_treatment",
-    label: "Tratamento sistêmico",
-    description: "Quimioterapia, imunoterapia, terapia alvo, hormonioterapia e transplante de medula óssea registrados.",
-  },
-  {
-    value: "follow_up",
-    label: "Seguimento",
-    description: "Consultas médicas registradas.",
-  },
-];
 
 export const TIMELINE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   ...Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
@@ -88,34 +50,6 @@ export function timelineItemTitle(item: TimelineItem): string {
 
 export function timelineItemDateLabel(item: TimelineItem): string {
   return formatDate(item.date);
-}
-
-export interface JourneyGroup {
-  value: JourneyPhase | "ungrouped";
-  label: string;
-  description: string;
-  items: TimelineItem[];
-}
-
-/**
- * Groups by the API's explicit type/category mapping. This is an
- * organizational view only; it does not infer a clinical phase or progress.
- */
-export function groupJourneyItems(items: TimelineItem[]): JourneyGroup[] {
-  const groups: JourneyGroup[] = JOURNEY_PHASES.map((phase) => ({
-    ...phase,
-    items: items.filter((item) => item.journeyPhase === phase.value),
-  }));
-  const ungrouped = items.filter((item) => item.journeyPhase === null);
-  if (ungrouped.length > 0) {
-    groups.push({
-      value: "ungrouped",
-      label: "Outros registros",
-      description: "Internações, altas, transfusões, procedimentos e documentos sem categoria.",
-      items: ungrouped,
-    });
-  }
-  return groups;
 }
 
 export function todayInputValue(now = new Date()): string {

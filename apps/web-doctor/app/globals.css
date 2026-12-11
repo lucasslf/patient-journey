@@ -487,6 +487,48 @@ th {
   font-size: 0.9rem;
 }
 
+.journey-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.journey-phase {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1rem;
+  background: #fbfcfb;
+}
+
+.journey-phase h3 {
+  margin-top: 0;
+}
+
+.journey-count {
+  font-weight: 750;
+}
+
+.journey-items {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.journey-items li {
+  display: grid;
+  gap: 0.15rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.journey-items time {
+  color: var(--muted);
+  font-weight: 650;
+}
+
 .timeline-list {
   display: grid;
   gap: 0;

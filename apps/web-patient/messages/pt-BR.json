@@ -149,7 +149,6 @@
     "verLinhaDoTempo": "Ver linha do tempo",
     "eventos": "Eventos",
     "registrosLinhaDoTempo": "Registros na linha do tempo",
-    "verJornada": "Ver jornada",
     "verPrivacidade": "Privacidade e meus dados",
     "vinculoEncerrado": "O vínculo com seu médico foi encerrado. Sua conta e seus registros continuam disponíveis para você, mas seu médico não vê novos documentos enviados.",
     "adicionarDocumentoSemMedico": "Adicionar documento (seu médico não verá)",
@@ -157,19 +156,6 @@
     "reativarConsentimento": "Revisar consentimento",
     "comFalha": "Não lidos / com falha",
     "pendentes": "Envios pendentes ou expirados"
-  },
-  "jornada": {
-    "descricao": "Sua jornada em fases: investigação, diagnóstico, estadiamento, tratamento e seguimento.",
-    "titulo": "Jornada visual",
-    "adicionarDocumento": "Adicionar documento",
-    "adicionarEvento": "Adicionar evento",
-    "agrupamento": "Os blocos agrupam registros pelo tipo de evento ou categoria do documento. Eles organizam a jornada e não indicam uma conclusão médica.",
-    "parcial": "Mostrando {exibidos} de {total} registros. Use a linha do tempo para ver todos.",
-    "registros": "{total} registro(s)",
-    "semRegistros": "Nenhum registro neste bloco ainda.",
-    "vazia": "Sua jornada ainda está vazia",
-    "vaziaDescricao": "Adicione um evento ou documento para começar o mapa da jornada.",
-    "verLinhaDoTempo": "Ver linha do tempo"
   },
   "linhaDoTempo": {
     "descricao": "Documentos e eventos em ordem cronológica.",
@@ -213,7 +199,6 @@
     "adicionarDocumento": "Adicionar documento",
     "biblioteca": "Biblioteca",
     "inicio": "Início",
-    "jornada": "Jornada",
     "linhaDoTempo": "Linha do tempo",
     "principal": "Navegação principal",
     "sair": "Sair",

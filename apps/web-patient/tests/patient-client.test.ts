@@ -317,7 +317,6 @@ test("undo reinserts removed draft rows at original position", () => {
 
 import {
   buildTimelineQuery,
-  groupJourneyItems,
   timelineItemTitle,
   todayInputValue,
   validateEventDraft,
@@ -335,28 +334,10 @@ function timelineItem(overrides: Partial<TimelineItem>): TimelineItem {
     documentId: null,
     documentCategory: null,
     documentStatus: null,
-    journeyPhase: "diagnosis",
     createdAt: "2026-04-18T12:00:00Z",
     ...overrides,
   };
 }
-
-test("journey grouping keeps empty phases and ungrouped records honest", () => {
-  const groups = groupJourneyItems([
-    timelineItem({}),
-    timelineItem({
-      id: "item-2",
-      type: "hospitalization",
-      title: "Internação",
-      journeyPhase: null,
-    }),
-  ]);
-  assert.equal(groups.length, 7);
-  assert.equal(groups.find((group) => group.value === "diagnosis")?.items.length, 1);
-  assert.equal(groups.find((group) => group.value === "staging")?.items.length, 0);
-  assert.equal(groups.at(-1)?.value, "ungrouped");
-  assert.equal(timelineItemTitle(timelineItem({})), "Biópsia");
-});
 
 test("timeline query includes type, inclusive period, and pagination", () => {
   assert.equal(

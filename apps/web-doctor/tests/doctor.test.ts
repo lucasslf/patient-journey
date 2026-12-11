@@ -6,6 +6,7 @@ import {
   buildTimelineQuery,
   DoctorApiClient,
   type DoctorDocument,
+  type TimelineItem,
   type SessionStorageLike,
 } from "../lib/api.ts";
 import {
@@ -14,6 +15,7 @@ import {
   effectiveInviteStatus,
   formatLabAlertThreshold,
   formatLabAlertValue,
+  groupJourneyItems,
   labAlertBadgeLabel,
   labDraftFromResult,
   MAX_POLL_ATTEMPTS,
@@ -454,4 +456,29 @@ test("doctor polling is bounded with backoff", () => {
   assert.equal(pollingDelayMs(0), 2000);
   assert.equal(pollingDelayMs(20), 15000);
   assert.equal(shouldStopPolling(MAX_POLL_ATTEMPTS), true);
+});
+
+test("journey grouping keeps empty phases and ungrouped records honest", () => {
+  const item = (overrides: Partial<TimelineItem>): TimelineItem => ({
+    id: "item-1",
+    origin: "manual",
+    date: "2026-04-18",
+    type: "biopsy",
+    title: null,
+    detail: null,
+    documentId: null,
+    documentCategory: null,
+    documentStatus: null,
+    journeyPhase: "diagnosis",
+    createdAt: "2026-04-18T12:00:00Z",
+    ...overrides,
+  });
+  const groups = groupJourneyItems([
+    item({}),
+    item({ id: "item-2", type: "hospitalization", title: "Internação", journeyPhase: null }),
+  ]);
+  assert.equal(groups.length, 7);
+  assert.equal(groups.find((group) => group.value === "diagnosis")?.items.length, 1);
+  assert.equal(groups.find((group) => group.value === "staging")?.items.length, 0);
+  assert.equal(groups.at(-1)?.value, "ungrouped");
 });
