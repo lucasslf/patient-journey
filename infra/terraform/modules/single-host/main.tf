@@ -360,6 +360,13 @@ resource "aws_iam_role_policy" "host" {
         Effect   = "Allow"
         Resource = ["${aws_cloudwatch_log_group.host.arn}:*"]
       },
+      {
+        # backup.sh BackupSuccess metric + CloudWatch agent disk/mem.
+        Sid      = "CloudWatchMetrics"
+        Action   = ["cloudwatch:PutMetricData"]
+        Effect   = "Allow"
+        Resource = ["*"]
+      },
     ]
   })
 }

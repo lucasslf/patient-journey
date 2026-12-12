@@ -6,6 +6,12 @@ variable "environment" {
   type = string
 }
 
+variable "enable_legacy" {
+  description = "Create the ECS cluster/services, ALB and their IAM/log resources. False after the single-host teardown (staging): ECR repositories and the JWT secret stay, since the pilot host pulls images from ECR and verifies JWTs with the same secret."
+  type        = bool
+  default     = true
+}
+
 variable "aws_region" {
   type    = string
   default = "sa-east-1"

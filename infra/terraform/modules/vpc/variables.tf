@@ -24,7 +24,13 @@ variable "web_port" {
 }
 
 variable "nat_network_interface_id" {
-  description = "When set (single-host pilot cutover), private subnets route 0.0.0.0/0 via this ENI (host NAT) instead of the NAT gateway. Empty = NAT gateway (current behavior). The NAT gateway resource is kept until the teardown slice deletes it."
+  description = "When set (single-host pilot cutover), private subnets route 0.0.0.0/0 via this ENI (host NAT) instead of the NAT gateway. Empty = NAT gateway (legacy behavior)."
   type        = string
   default     = ""
+}
+
+variable "enable_nat_gateway" {
+  description = "Create the NAT gateway + its EIP. False after the single-host teardown (private subnets then route via the pilot host ENI); the route table precondition below fails the plan if neither route exists."
+  type        = bool
+  default     = true
 }

@@ -118,6 +118,7 @@ fi
 
 private_ip="$(curl -fsS -H "X-aws-ec2-metadata-token: $(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/local-ipv4)"
 cat > /opt/pj/.env <<ENV
+ENVIRONMENT=${environment}
 AWS_REGION=${aws_region}
 DB_NAME=${db_name}
 DB_USERNAME=${db_username}
@@ -176,6 +177,38 @@ UNIT
 systemctl daemon-reload
 systemctl enable pj-stack.service pj-backup.timer
 systemctl start pj-backup.timer
+
+# CloudWatch agent (disk/mem for the host alarms). Guarded: a failed
+# agent install must not fail the whole bootstrap. Takes effect on the
+# next host replacement (bootstrap runs once, at first boot).
+if dnf install -y amazon-cloudwatch-agent; then
+  mkdir -p /opt/aws/amazon-cloudwatch-agent/etc
+  cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWAGENT'
+{
+  "metrics": {
+    "namespace": "CWAgent",
+    "metrics_collected": {
+      "disk": {
+        "measurement": ["used_percent"],
+        "metrics_collection_interval": 300,
+        "resources": ["/", "/var/lib/pj-postgres"]
+      },
+      "mem": {
+        "measurement": ["mem_used_percent"],
+        "metrics_collection_interval": 300
+      }
+    },
+    "append_dimensions": {
+      "InstanceId": "$${aws:InstanceId}"
+    }
+  }
+}
+CWAGENT
+  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+    -a fetch-config -m ec2 \
+    -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -s \
+    || echo "cloudwatch agent start failed (alarms will stay insufficient-data)" >&2
+fi
 
 aws s3 sync "s3://${pwa_bucket_name}/" /opt/pj/pwa/ --delete --only-show-errors || true
 cd /opt/pj

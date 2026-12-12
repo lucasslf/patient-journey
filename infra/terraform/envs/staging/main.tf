@@ -59,10 +59,15 @@ module "patient_journey" {
   environment              = "staging"
   enable_single_host_pilot = var.enable_single_host_pilot
   pilot_cutover            = var.pilot_cutover
-  alert_email              = var.alert_email
-  api_image                = var.api_image
-  origin_verify_secret     = var.origin_verify_secret
-  web_image                = var.web_image
+  # Teardown (2026-12-12, user go-ahead): cutover to the single host is
+  # done and soaked, so the ECS/ALB/RDS/NAT stack is deleted on apply.
+  # Requires pilot_cutover = true (repo variable) — without the host
+  # NAT route the private subnets would lose their default route.
+  enable_legacy_stack  = false
+  alert_email          = var.alert_email
+  api_image            = var.api_image
+  origin_verify_secret = var.origin_verify_secret
+  web_image            = var.web_image
 
   # Staging pode rodar com proteção de exclusão desligada.
   db_deletion_protection = false

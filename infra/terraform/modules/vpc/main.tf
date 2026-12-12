@@ -46,14 +46,20 @@ resource "aws_subnet" "private" {
   tags = { Name = "${var.project}-${var.environment}-private-${local.azs[count.index]}" }
 }
 
+# Teardown: deleted with the legacy stack (staging). The EIP goes with
+# it; the pilot host has its own EIP.
 resource "aws_eip" "nat" {
+  count = var.enable_nat_gateway ? 1 : 0
+
   domain = "vpc"
 
   tags = { Name = "${var.project}-${var.environment}-nat-eip" }
 }
 
 resource "aws_nat_gateway" "main" {
-  allocation_id = aws_eip.nat.id
+  count = var.enable_nat_gateway ? 1 : 0
+
+  allocation_id = aws_eip.nat[0].id
   subnet_id     = aws_subnet.public[0].id
 
   tags = { Name = "${var.project}-${var.environment}-nat" }
@@ -75,14 +81,23 @@ resource "aws_route_table" "public" {
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
+  lifecycle {
+    # Turning the legacy stack off without a host NAT route would
+    # strand the private subnets (Lambda worker egress). Fail fast.
+    precondition {
+      condition     = var.nat_network_interface_id != "" || var.enable_nat_gateway
+      error_message = "Private subnets need a default route: set nat_network_interface_id (pilot host cutover) or enable_nat_gateway."
+    }
+  }
+
   # Default: NAT gateway. Single-host cutover: route via the pilot host
   # ENI (host runs ip_forward + MASQUERADE) so the NAT gateway can be
   # deleted in the teardown slice without stranding the Lambda worker.
   dynamic "route" {
-    for_each = var.nat_network_interface_id == "" ? [1] : []
+    for_each = var.nat_network_interface_id == "" && var.enable_nat_gateway ? [1] : []
     content {
       cidr_block     = "0.0.0.0/0"
-      nat_gateway_id = aws_nat_gateway.main.id
+      nat_gateway_id = aws_nat_gateway.main[0].id
     }
   }
 

@@ -1,5 +1,5 @@
 output "alb_dns_name" {
-  description = "DNS do ALB (origem do CloudFront; a API e a web do médico passam por aqui)."
+  description = "DNS do ALB (origem do CloudFront; a API e a web do médico passam por aqui). Vazio após o teardown do single-host."
   value       = module.ecs.alb_dns_name
 }
 
@@ -24,14 +24,14 @@ output "web_ecr_repository_url" {
 }
 
 output "db_endpoint" {
-  description = "Endpoint do RDS PostgreSQL."
-  value       = module.rds.endpoint
+  description = "Endpoint do RDS PostgreSQL. Vazio após o teardown do single-host (o banco passa a ser o Postgres no host)."
+  value       = var.enable_legacy_stack ? module.rds[0].endpoint : ""
   sensitive   = true
 }
 
 output "db_master_secret_arn" {
-  description = "ARN do segredo com a senha master do RDS (Secrets Manager)."
-  value       = module.rds.master_secret_arn
+  description = "ARN do segredo com a senha master do RDS (Secrets Manager). Vazio após o teardown; o segredo em si é destruído com o módulo RDS — a senha do Postgres do host vive no segredo do piloto."
+  value       = var.enable_legacy_stack ? module.rds[0].master_secret_arn : ""
   sensitive   = true
 }
 

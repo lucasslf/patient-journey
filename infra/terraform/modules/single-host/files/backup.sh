@@ -35,4 +35,9 @@ if ! aws s3api head-object --bucket "$BACKUP_BUCKET" \
       --key "daily/$day.dump" > /dev/null 2>&1; then
   upload "daily/$day.dump"
 fi
+# Success signal for the backup-missing alarm (alarms module):
+# one point per successful backup; no point in 6h = breaching.
+aws cloudwatch put-metric-data --namespace PatientJourney/Pilot \
+  --metric-name BackupSuccess --value 1 \
+  --dimensions "Environment=$ENVIRONMENT" --only-show-errors
 echo "backup ok intraday/$stamp.dump"
