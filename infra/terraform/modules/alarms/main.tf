@@ -126,7 +126,6 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_data" {
   alarm_description   = "Volume de dados do Postgres acima de 85% usado. Expandir o volume EBS ou podar backups/documentos; disco cheio derruba o Postgres."
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  period              = 300
   threshold           = 85
   treat_missing_data  = "notBreaching"
 
@@ -134,6 +133,7 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_data" {
     id          = "disk"
     expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/var/lib/pj-postgres\"', 'Average', 300)"
     label       = "disk_used_percent /var/lib/pj-postgres"
+    period      = 300
     return_data = true
   }
 
@@ -147,7 +147,6 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_root" {
   alarm_description   = "Disco raiz do host acima de 85% usado. Podar imagens Docker antigas (docker image prune) ou logs."
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  period              = 300
   threshold           = 85
   treat_missing_data  = "notBreaching"
 
@@ -155,6 +154,7 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_root" {
     id          = "disk"
     expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/\"', 'Average', 300)"
     label       = "disk_used_percent /"
+    period      = 300
     return_data = true
   }
 
