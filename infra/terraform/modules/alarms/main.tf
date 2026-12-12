@@ -133,6 +133,7 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_data" {
     id          = "disk"
     expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/var/lib/pj-postgres\"', 'Average', 300)"
     label       = "disk_used_percent /var/lib/pj-postgres"
+    period      = 300
     return_data = true
   }
 
@@ -153,6 +154,7 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_root" {
     id          = "disk"
     expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/\"', 'Average', 300)"
     label       = "disk_used_percent /"
+    period      = 300
     return_data = true
   }
 
@@ -201,41 +203,6 @@ resource "aws_cloudwatch_metric_alarm" "host_backup_missing" {
   }
 
   alarm_actions = [aws_sns_topic.alarms.arn]
-}
-
-# AWS Budget (monthly cost): the billing alarm above watches estimated
-# charges, this budget is the second line — 80% actual and 100%
-# actual/forecasted notify the same SNS topic.
-resource "aws_budgets_budget" "monthly_cost" {
-  name         = "${var.project}-${var.environment}-custo-mensal"
-  budget_type  = "COST"
-  limit_amount = tostring(var.billing_threshold_usd)
-  limit_unit   = "USD"
-  time_unit    = "MONTHLY"
-
-  notification {
-    comparison_operator       = "GREATER_THAN"
-    threshold                 = 80
-    threshold_type            = "PERCENTAGE"
-    notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.alarms.arn]
-  }
-
-  notification {
-    comparison_operator       = "GREATER_THAN"
-    threshold                 = 100
-    threshold_type            = "PERCENTAGE"
-    notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.alarms.arn]
-  }
-
-  notification {
-    comparison_operator       = "GREATER_THAN"
-    threshold                 = 100
-    threshold_type            = "PERCENTAGE"
-    notification_type         = "FORECASTED"
-    subscriber_sns_topic_arns = [aws_sns_topic.alarms.arn]
-  }
 }
 
 # Extração parada/falhando: erros da Lambda e mensagens na DLQ.
