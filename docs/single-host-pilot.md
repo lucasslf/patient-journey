@@ -115,16 +115,38 @@ intentional.
 
 ## Teardown (separate PR, after soak)
 
-Only after the soak passes, in its own reviewed change:
+Done in staging 2026-12-12 (user go-ahead after overnight soak; PR
+teardown/single-host-old-stack). The legacy stack is gated, not deleted
+from the shared root module: `enable_legacy_stack = false` in staging
+only, production keeps `true` (its ideal stack is the launch shape).
 
-1. Remove ECS services/cluster, ALB, NAT gateway + its EIP, RDS instance
-   (final snapshot kept; automated backups retained per M20 setting).
-2. Keep: VPC/subnets/route tables, S3 buckets, SQS/Lambda, CloudFront,
-   Secrets Manager, ECR, host stack.
-3. Alarms module references ECS/ALB/RDS — rework to host alarms
-   (EC2 status check, CPU, disk, backup-timer failure) in the same PR.
-4. Confirm Cost Explorer run rate drops to the ~55–58 estimate and set
-   AWS Budget alerts if still missing.
+1. Removed in staging: ECS services/cluster, ALB, NAT gateway + its EIP,
+   RDS instance (final snapshot kept, `skip_final_snapshot = false`;
+   automated backups retained, `delete_automated_backups = false` per
+   M20). The RDS master secret is destroyed with the RDS module — the
+   worker already reads the pilot host DB secret after cutover.
+2. Kept: VPC/subnets/route tables (private route now only via the host
+   ENI; the route table has a precondition failing the plan if neither
+   route exists), S3 buckets, SQS/Lambda, CloudFront, Secrets Manager,
+   ECR repositories + JWT secret, host stack. The ALB/api/web/RDS
+   security groups remain (unused, costless) to keep the VPC module
+   churn small.
+3. Alarms reworked to host alarms: EC2 status check, CPU, disk
+   (CloudWatch agent `disk_used_percent` on `/` and
+   `/var/lib/pj-postgres`), memory, and backup-timer failure
+   (`BackupSuccess` metric published by `backup.sh`, missing data =
+   breaching). The agent is installed by host bootstrap, so disk/memory
+   alarms report from the next host replacement; until then they sit in
+   INSUFFICIENT_DATA and do not fire. An `aws_budgets_budget` at the
+   $60 billing threshold was added alongside the existing billing alarm.
+4. Cost Explorer / budget check (post-merge operator step, not verified
+   in the PR — no live AWS session at PR time): confirm the run rate
+   drops to the ~55–58 estimate after the old stack is gone, and watch
+   the new budget notifications at 80% actual / 100% actual / 100%
+   forecasted. Rollback after teardown is no longer a flag flip: the
+   old stack is gone, so recovery is re-enabling the legacy stack
+   (`enable_legacy_stack = true` + `pilot_cutover = false`) and
+   re-migrating host Postgres → RDS from a backup/snapshot.
 
 ## Backups and restore drill
 

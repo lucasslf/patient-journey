@@ -104,7 +104,7 @@ jobs:
 
 
   # Single-host pilot is arm64 (t4g). Native ARM runners build the same
-  # Dockerfiles; ECS keeps using the amd64 images above until teardown.
+  # Dockerfiles; the amd64 images above are still used by production ECS.
   build-api-image-arm64:
     name: build imagem api arm64 (sem credenciais)
     if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
@@ -186,21 +186,6 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
-      - name: preserva imagens atuais dos serviços ECS (não destrói no apply)
-        # M3: applying with empty api_image/web_image destroys the ECS
-        # services. Read the running images first and pass them back, so
-        # this apply only changes infra; empty only on first bootstrap.
-        id: current-images
-        working-directory: .
-        run: |
-          img() {
-            td=$(aws ecs describe-services --cluster oncotimeline-staging --services "oncotimeline-staging-$1" --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text 2>/dev/null || echo None)
-            if [ -n "$td" ] && [ "$td" != "None" ]; then
-              aws ecs describe-task-definition --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].image' --output text
-            fi
-          }
-          echo "api_image=$(img api)" >> "$GITHUB_OUTPUT"
-          echo "web_image=$(img web-doctor)" >> "$GITHUB_OUTPUT"
       - run: terraform init -input=false
       - name: terraform plan (artefato revisável)
         env:
@@ -211,10 +196,12 @@ jobs:
           TF_VAR_pilot_cutover: ${{ vars.PILOT_CUTOVER || 'false' }}
           TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
         run: |
+          # Teardown (2026-12-12): staging has no ECS services left to
+          # preserve — api_image/web_image are unused there now, so no
+          # image variables are passed (the old current-images step that
+          # read ECS task definitions is gone with the stack).
           terraform plan -input=false -out=tfplan.binary \
-            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="api_image=${{ steps.current-images.outputs.api_image }}" \
-            -var="web_image=${{ steps.current-images.outputs.web_image }}"
+            -var="alert_email=${{ vars.ALERT_EMAIL }}"
           terraform show -no-color tfplan.binary > /tmp/tfplan-staging.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -235,90 +222,14 @@ jobs:
       cf_domain: ${{ steps.outputs.outputs.cf_domain }}
       pilot_instance_id: ${{ steps.outputs.outputs.pilot_instance_id }}
 
-  deploy-api-staging:
-    name: api (staging)
-    needs: [terraform-staging, build-api-image]
-    runs-on: ubuntu-latest
-    environment: staging
-    concurrency:
-      group: deploy-staging-deploy-api-staging
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: api-image
-          path: /tmp
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
-        id: ecr
-      - name: push da imagem da API (build feito sem credenciais)
-        env:
-          ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
-        run: |
-          docker load -i /tmp/api-image.tar
-          docker tag oncotimeline-api:${{ github.sha }} "$ECR:${{ github.sha }}"
-          # ECR tags are immutable (M19): skip push if this sha exists.
-          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
-            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
-          else
-            docker push "$ECR:${{ github.sha }}"
-          fi
-          # Scan gate (M19): fail deploy on CRITICAL findings.
-          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
-          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
-          echo "ECR scan CRITICAL=$CRIT"
-          test "$CRIT" = "None" -o "$CRIT" = "0"
-
-  deploy-web-staging:
-    name: web (staging)
-    needs: [terraform-staging, build-web-image]
-    runs-on: ubuntu-latest
-    environment: staging
-    concurrency:
-      group: deploy-staging-deploy-web-staging
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: web-image
-          path: /tmp
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
-        id: ecr
-      - name: push da imagem da web do médico (build feito sem credenciais)
-        env:
-          ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
-        run: |
-          docker load -i /tmp/web-image.tar
-          docker tag oncotimeline-web-doctor:${{ github.sha }} "$ECR:${{ github.sha }}"
-          if aws ecr describe-images --repository-name "${ECR##*/}" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
-            echo "imagem ${{ github.sha }} já existe no ECR (tag imutável)"
-          else
-            docker push "$ECR:${{ github.sha }}"
-          fi
-          aws ecr wait image-scan-complete --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} || true
-          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${ECR##*/}" --image-id imageTag=${{ github.sha }} --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
-          echo "ECR scan CRITICAL=$CRIT"
-          test "$CRIT" = "None" -o "$CRIT" = "0"
-
   deploy-staging:
     name: deploy (staging)
-    # Single apply with BOTH images: applying with only one image
-    # variable set destroys the other ECS service (empty image =
-    # service not created).
-    needs: [terraform-staging, deploy-api-staging, deploy-web-staging, build-worker, build-pwa]
+    # Teardown (2026-12-12): staging has no ECS services left. This job
+    # now only publishes the patient PWA, invalidates CloudFront and
+    # waits for /api/health; the pilot host deploy (deploy-pilot-host)
+    # ships the API/web images via SSM. Production keeps its own
+    # deploy-production job with ECS.
+    needs: [terraform-staging, build-pwa]
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
@@ -331,10 +242,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: worker-zip
-          path: apps/worker/dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
           name: pwa-out
           path: apps/web-patient/out
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
@@ -344,30 +251,6 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
-      - name: cria/atualiza os serviços ECS com as imagens
-        working-directory: infra/terraform/envs/staging
-        env:
-          API_ECR: ${{ needs.terraform-staging.outputs.api_ecr }}
-          WEB_ECR: ${{ needs.terraform-staging.outputs.web_ecr }}
-          # Must match terraform-staging: applying without these would
-          # plan the pilot host for destruction.
-          TF_VAR_enable_single_host_pilot: ${{ vars.ENABLE_SINGLE_HOST_PILOT || 'false' }}
-          TF_VAR_pilot_cutover: ${{ vars.PILOT_CUTOVER || 'false' }}
-          TF_VAR_origin_verify_secret: ${{ secrets.ORIGIN_VERIFY_SECRET }}
-        run: |
-          terraform init -input=false
-          terraform plan -input=false -out=tfplan.binary \
-            -var="alert_email=${{ vars.ALERT_EMAIL }}" \
-            -var="api_image=$API_ECR:${{ github.sha }}" \
-            -var="web_image=$WEB_ECR:${{ github.sha }}"
-          terraform show -no-color tfplan.binary > /tmp/tfplan-staging-deploy.txt
-          terraform apply -input=false tfplan.binary
-      - name: força novo deploy dos serviços
-        run: |
-          aws ecs update-service --cluster oncotimeline-staging \
-            --service oncotimeline-staging-api --force-new-deployment || true
-          aws ecs update-service --cluster oncotimeline-staging \
-            --service oncotimeline-staging-web-doctor --force-new-deployment || true
       - name: publica o app do paciente (PWA) no S3
         working-directory: apps/web-patient
         env:

@@ -16,28 +16,16 @@ variable "alert_email" {
   default     = ""
 }
 
-variable "ecs_cluster_name" {
-  type = string
+variable "pilot_enabled" {
+  description = "Single-host pilot is running in this environment; enables the host + backup alarms."
+  type        = bool
+  default     = false
 }
 
-variable "api_service_name" {
-  description = "Vazio enquanto o serviço da API não existir."
+variable "host_instance_id" {
+  description = "Pilot host EC2 instance id. Empty when the pilot is off."
   type        = string
   default     = ""
-}
-
-variable "web_service_name" {
-  description = "Vazio enquanto o serviço da web não existir."
-  type        = string
-  default     = ""
-}
-
-variable "db_instance_id" {
-  type = string
-}
-
-variable "alb_arn_suffix" {
-  type = string
 }
 
 variable "worker_function_name" {

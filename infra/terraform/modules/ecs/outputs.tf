@@ -1,26 +1,27 @@
 output "alb_dns_name" {
-  value = aws_lb.main.dns_name
+  description = "DNS do ALB (origem do CloudFront quando o legacy stack existe; vazio após o teardown do single-host)."
+  value       = var.enable_legacy ? aws_lb.main[0].dns_name : ""
 }
 
 output "alb_arn" {
-  value = aws_lb.main.arn
+  value = var.enable_legacy ? aws_lb.main[0].arn : ""
 }
 
 output "alb_arn_suffix" {
-  value = aws_lb.main.arn_suffix
+  value = var.enable_legacy ? aws_lb.main[0].arn_suffix : ""
 }
 
 output "cluster_name" {
-  value = aws_ecs_cluster.main.name
+  value = var.enable_legacy ? aws_ecs_cluster.main[0].name : ""
 }
 
 output "api_service_name" {
   description = "Vazio enquanto a API não tiver imagem (aguardando a linguagem)."
-  value       = var.api_image != "" ? aws_ecs_service.api[0].name : ""
+  value       = var.enable_legacy && var.api_image != "" ? aws_ecs_service.api[0].name : ""
 }
 
 output "web_service_name" {
-  value = var.web_image != "" ? aws_ecs_service.web[0].name : ""
+  value = var.enable_legacy && var.web_image != "" ? aws_ecs_service.web[0].name : ""
 }
 
 output "api_ecr_repository_url" {

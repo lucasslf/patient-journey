@@ -181,3 +181,9 @@ variable "pilot_ami_id" {
   type        = string
   default     = ""
 }
+
+variable "enable_legacy_stack" {
+  description = "Legacy ECS/ALB/RDS/NAT stack. Staging sets false after the single-host cutover (teardown, docs/single-host-pilot.md); production keeps true — its ideal stack is the launch shape, and the pilot never runs there. Turning this off requires pilot_cutover = true, otherwise the private subnets lose their default route and the worker loses its database."
+  type        = bool
+  default     = true
+}
