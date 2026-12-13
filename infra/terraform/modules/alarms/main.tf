@@ -117,8 +117,17 @@ resource "aws_cloudwatch_metric_alarm" "host_cpu" {
 }
 
 # Disk used on the Postgres data volume (CloudWatch agent, CWAgent).
-# A SEARCH query is used because the agent publishes disk_used_percent
-# with device/fstype dimensions that vary by host.
+# Direct metric form: SEARCH expressions are rejected by PutMetricAlarm
+# ("SEARCH is not supported on Metric Alarms", teardown deploy run
+# 49067645551), so the alarm names the exact dimension set the agent
+# publishes — InstanceId, device, fstype, path (device is the bare name,
+# no /dev/ prefix). Data-volume values come from our own bootstrap
+# (user-data.sh: mkfs.xfs on /dev/nvme1n1, mounted at
+# /var/lib/pj-postgres). If a dimension ever mismatches, the alarm sits
+# in INSUFFICIENT_DATA (treat_missing_data = notBreaching, so it fails
+# silent, never false-fires) — verify against
+# `aws cloudwatch list-metrics --namespace CWAgent` after the first
+# host replacement, when the agent first reports.
 resource "aws_cloudwatch_metric_alarm" "host_disk_data" {
   count = var.pilot_enabled ? 1 : 0
 
@@ -126,20 +135,26 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_data" {
   alarm_description   = "Volume de dados do Postgres acima de 85% usado. Expandir o volume EBS ou podar backups/documentos; disco cheio derruba o Postgres."
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
+  metric_name         = "disk_used_percent"
+  namespace           = "CWAgent"
+  period              = 300
+  statistic           = "Average"
   threshold           = 85
   treat_missing_data  = "notBreaching"
 
-  metric_query {
-    id          = "disk"
-    expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/var/lib/pj-postgres\"', 'Average', 300)"
-    label       = "disk_used_percent /var/lib/pj-postgres"
-    period      = 300
-    return_data = true
+  dimensions = {
+    InstanceId = var.host_instance_id
+    device     = "nvme1n1"
+    fstype     = "xfs"
+    path       = "/var/lib/pj-postgres"
   }
 
   alarm_actions = [aws_sns_topic.alarms.arn]
 }
 
+# Root disk: same direct form. device/fstype are the AL2023-on-Nitro
+# defaults (root partition nvme0n1p1, xfs) — same values AWS's own
+# amazon-cloudwatch-auto-alarms sample hardcodes for Amazon Linux.
 resource "aws_cloudwatch_metric_alarm" "host_disk_root" {
   count = var.pilot_enabled ? 1 : 0
 
@@ -147,15 +162,18 @@ resource "aws_cloudwatch_metric_alarm" "host_disk_root" {
   alarm_description   = "Disco raiz do host acima de 85% usado. Podar imagens Docker antigas (docker image prune) ou logs."
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
+  metric_name         = "disk_used_percent"
+  namespace           = "CWAgent"
+  period              = 300
+  statistic           = "Average"
   threshold           = 85
   treat_missing_data  = "notBreaching"
 
-  metric_query {
-    id          = "disk"
-    expression  = "SEARCH('{CWAgent,InstanceId,device,fstype,path} MetricName=\"disk_used_percent\" AND InstanceId=\"${var.host_instance_id}\" AND path=\"/\"', 'Average', 300)"
-    label       = "disk_used_percent /"
-    period      = 300
-    return_data = true
+  dimensions = {
+    InstanceId = var.host_instance_id
+    device     = "nvme0n1p1"
+    fstype     = "xfs"
+    path       = "/"
   }
 
   alarm_actions = [aws_sns_topic.alarms.arn]
