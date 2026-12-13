@@ -137,13 +137,13 @@ only, production keeps `true` (its ideal stack is the launch shape).
    (`BackupSuccess` metric published by `backup.sh`, missing data =
    breaching). The agent is installed by host bootstrap, so disk/memory
    alarms report from the next host replacement; until then they sit in
-   INSUFFICIENT_DATA and do not fire. An `aws_budgets_budget` at the
-   $60 billing threshold was added alongside the existing billing alarm.
-4. Cost Explorer / budget check (post-merge operator step, not verified
-   in the PR — no live AWS session at PR time): confirm the run rate
-   drops to the ~55–58 estimate after the old stack is gone, and watch
-   the new budget notifications at 80% actual / 100% actual / 100%
-   forecasted. Rollback after teardown is no longer a flag flip: the
+   INSUFFICIENT_DATA and do not fire. A budget resource was dropped
+   from the PR: the deploy role has no `budgets:ModifyBudget` and the
+   existing $60 billing alarm already watches estimated charges.
+4. Cost Explorer check (post-merge operator step, not verified in the
+   PR — no live AWS session at PR time): confirm the run rate drops to
+   the ~55–58 estimate after the old stack is gone. Rollback after
+   teardown is no longer a flag flip: the
    old stack is gone, so recovery is re-enabling the legacy stack
    (`enable_legacy_stack = true` + `pilot_cutover = false`) and
    re-migrating host Postgres → RDS from a backup/snapshot.
