@@ -214,12 +214,14 @@ jobs:
           echo "web_ecr=$(terraform output -raw web_ecr_repository_url)" >> "$GITHUB_OUTPUT"
           echo "pwa_bucket=$(terraform output -raw pwa_bucket_name)" >> "$GITHUB_OUTPUT"
           echo "cf_domain=$(terraform output -raw cloudfront_domain_name)" >> "$GITHUB_OUTPUT"
+          echo "cf_dist_id=$(terraform output -raw cloudfront_distribution_id)" >> "$GITHUB_OUTPUT"
           echo "pilot_instance_id=$(terraform output -raw pilot_instance_id)" >> "$GITHUB_OUTPUT"
     outputs:
       api_ecr: ${{ steps.outputs.outputs.api_ecr }}
       web_ecr: ${{ steps.outputs.outputs.web_ecr }}
       pwa_bucket: ${{ steps.outputs.outputs.pwa_bucket }}
       cf_domain: ${{ steps.outputs.outputs.cf_domain }}
+      cf_dist_id: ${{ steps.outputs.outputs.cf_dist_id }}
       pilot_instance_id: ${{ steps.outputs.outputs.pilot_instance_id }}
 
   deploy-staging:
@@ -248,21 +250,26 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
       - name: publica o app do paciente (PWA) no S3
         working-directory: apps/web-patient
         env:
           PWA_BUCKET: ${{ needs.terraform-staging.outputs.pwa_bucket }}
         run: aws s3 sync out/ "s3://$PWA_BUCKET/" --delete
       - name: invalida o cache do CloudFront (staging)
-        working-directory: infra/terraform/envs/staging
+        # The distribution ID comes from the terraform-staging job output
+        # (that job runs terraform init + apply, so it can read the remote
+        # state). This job must NOT call `terraform output` itself: it runs
+        # no `terraform init`, so the call cannot read the S3 backend and
+        # the invalidation fails with "DistributionId format is invalid"
+        # (deploy run 49068088836, after PR #88).
+        env:
+          DIST_ID: ${{ needs.terraform-staging.outputs.cf_dist_id }}
         run: |
-          DIST_ID=$(terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
-          if [ -n "$DIST_ID" ]; then
-            aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
+          if ! printf '%s' "$DIST_ID" | grep -Eq '^E[A-Z0-9]{13}$'; then
+            echo "cloudfront_distribution_id inválido ou vazio: '$DIST_ID'" >&2
+            exit 1
           fi
+          aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
       - name: aguarda API de staging responder /api/health
         # PR #15 reported deploy success while the API crash-looped (OOM).
         # Startup takes ~2 min on 0.25 vCPU; allow 8 min before failing.
