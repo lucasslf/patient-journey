@@ -59,6 +59,12 @@ module "patient_journey" {
   environment              = "staging"
   enable_single_host_pilot = var.enable_single_host_pilot
   pilot_cutover            = var.pilot_cutover
+  # Pinned 2026-12-20: unpinned, a new AL2023 release replaced the host
+  # during an unrelated apply (PR #90 deploy) and took the pilot down
+  # until the fresh host was deployed to. AMI upgrades are deliberate:
+  # bump this ID in its own PR, in a quiet window, and verify the host
+  # deploy + /api/health after apply (docs/single-host-pilot.md).
+  pilot_ami_id = "ami-00744b172436b95a2"
   # Teardown (2026-12-12, user go-ahead): cutover to the single host is
   # done and soaked, so the ECS/ALB/RDS/NAT stack is deleted on apply.
   # Requires pilot_cutover = true (repo variable) — without the host
