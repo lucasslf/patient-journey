@@ -16,7 +16,7 @@ affordability reanalysis. Production stays undeployed/gated throughout.
 | Extraction | existing SQS + Lambda worker (unchanged); after cutover it writes to host Postgres and egresses via the host as NAT |
 | Entry point | existing CloudFront distribution; origin switches ALB → host nginx at cutover |
 | Secrets | Secrets Manager (existing JWT secret reused; new host DB secret, same JSON shape as RDS master) fetched to root-only `/opt/pj/.env` |
-| Access to host | SSM only. No SSH, no key pair. SG ingress: 80 from CloudFront prefix list only, 5432 from worker SG only |
+| Access to host | SSM only. No SSH, no key pair. SG ingress: 80 from CloudFront prefix list only, 5432 + 443 from worker SG only (443 = NAT transit for the worker's HTTPS egress; forwarded packets hit host SG ingress, so this rule is required or Secrets Manager/Gemini/S3 time out) |
 
 Accepted pilot trade-offs: single-host availability; host doubles as NAT
 for the private subnets; OS patching is ours; DB backups are 6-hourly

@@ -21,7 +21,7 @@ variable "public_subnet_id" {
 }
 
 variable "worker_security_group_id" {
-  description = "Extraction Lambda SG; the only source allowed to reach host Postgres on 5432."
+  description = "Extraction Lambda SG; only source allowed to reach host Postgres on 5432 and to transit the host NAT on 443."
   type        = string
 }
 

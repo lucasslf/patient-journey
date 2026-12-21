@@ -53,7 +53,8 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# Security group: CloudFront -> 80, worker Lambda -> 5432, nothing else.
+# Security group: CloudFront -> 80, worker Lambda -> 5432 (Postgres)
+# and -> 443 (NAT transit, see below), nothing else.
 # No SSH (SSM Session Manager / Run Command only).
 # ---------------------------------------------------------------------------
 resource "aws_security_group" "host" {
@@ -73,6 +74,21 @@ resource "aws_security_group" "host" {
     description     = "PostgreSQL a partir do worker Lambda"
     from_port       = 5432
     to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [var.worker_security_group_id]
+  }
+
+  # NAT transit: after cutover the worker Lambda (private subnets) egresses
+  # through this host (ip_forward + MASQUERADE). Forwarded packets still hit
+  # this SG's ingress on the destination port, so without 443 here the
+  # worker's HTTPS to Secrets Manager / Gemini / S3 times out even though
+  # the route and iptables rules are correct. This bit us 2026-12-20:
+  # extraction failed on every message since cutover until this rule was
+  # added live; codified here so the next apply keeps it.
+  ingress {
+    description     = "HTTPS do worker Lambda via NAT do host (Secrets Manager/Gemini/S3)"
+    from_port       = 443
+    to_port         = 443
     protocol        = "tcp"
     security_groups = [var.worker_security_group_id]
   }
