@@ -231,7 +231,14 @@ jobs:
     # waits for /api/health; the pilot host deploy (deploy-pilot-host)
     # ships the API/web images via SSM. Production keeps its own
     # deploy-production job with ECS.
-    needs: [terraform-staging, build-pwa]
+    # Ordering (2026-12-20): this job's /api/health wait must run AFTER
+    # deploy-pilot-host. Previously pilot-host needed this job, so when
+    # an apply replaced the host, the health wait ran against a fresh
+    # host with no API/web, timed out, and the host deploy was skipped
+    # — the outage never self-healed. deploy-pilot-host is skipped
+    # when the pilot variable is off, hence the result check.
+    needs: [terraform-staging, build-pwa, deploy-pilot-host]
+    if: ${{ !cancelled() && (needs.deploy-pilot-host.result == 'success' || needs.deploy-pilot-host.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
@@ -364,7 +371,7 @@ jobs:
   deploy-pilot-host:
     name: deploy (single-host pilot)
     if: vars.ENABLE_SINGLE_HOST_PILOT == 'true'
-    needs: [terraform-staging, deploy-api-arm64-staging, deploy-web-arm64-staging, deploy-staging]
+    needs: [terraform-staging, deploy-api-arm64-staging, deploy-web-arm64-staging]
     runs-on: ubuntu-latest
     environment: staging
     concurrency:

@@ -70,9 +70,14 @@ the host only via SSM (bootstrap also installs/enables
 `amazon-ssm-agent` explicitly). An AMI change replaces the host
 (user_data drift is ignored, ami is not); replacement is safe because
 Postgres data is on the separate `prevent_destroy` EBS volume, which
-reattaches in the same AZ, and the EIP re-associates. Pin
-`pilot_ami_id` after the host is verified if AMI releases should not
-replace it on a later apply.
+reattaches in the same AZ, and the EIP re-associates. Staging pins
+`pilot_ami_id` in `infra/terraform/envs/staging/main.tf` since
+2026-12-20, when an unpinned apply picked up a new AL2023 release,
+replaced the host mid-deploy, and took the pilot down. Upgrading the
+AMI is deliberate: bump the pinned ID in its own PR, merge in a quiet
+window, and confirm the deploy workflow's host deploy (SSM) and
+`/api/health` wait pass — the fresh host has no API/web until
+`deploy-pilot-host` runs, which now precedes the health wait.
 
 ## DB migration (RDS → host Postgres)
 
